@@ -1,0 +1,3242 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>暗區撤離 3D：零號行動 | ZERO PROTOCOL 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #090b0a;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f1311; }
+    ::-webkit-scrollbar-thumb { background: #2d3833; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #45564e; }
+
+    .rarity-common { border-color: #64748b; background: linear-gradient(145deg, #1e293b 0%, #0f172a 100%); }
+    .rarity-uncommon { border-color: #10b981; background: linear-gradient(145deg, #064e3b 0%, #091e18 100%); }
+    .rarity-rare { border-color: #3b82f6; background: linear-gradient(145deg, #1e3a8a 0%, #0c1938 100%); }
+    .rarity-epic { border-color: #a855f7; background: linear-gradient(145deg, #581c87 0%, #1e0a33 100%); }
+    .rarity-legendary { border-color: #f59e0b; background: linear-gradient(145deg, #78350f 0%, #291204 100%); box-shadow: 0 0 12px rgba(245, 158, 11, 0.25); }
+
+    @keyframes pulse-border {
+      0%, 100% { border-color: rgba(245, 158, 11, 0.9); box-shadow: 0 0 15px rgba(245, 158, 11, 0.35); }
+      50% { border-color: rgba(245, 158, 11, 0.3); box-shadow: 0 0 4px rgba(245, 158, 11, 0.1); }
+    }
+    .searching-slot { animation: pulse-border 0.9s infinite; }
+
+    @keyframes scanline {
+      0% { transform: translateY(-100%); }
+      100% { transform: translateY(100vh); }
+    }
+    .crt-scanline {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(to bottom, transparent 50%, rgba(0, 0, 0, 0.14) 51%);
+      background-size: 100% 4px;
+      z-index: 40;
+    }
+
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050706;
+    }
+    #canvas-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .crosshair-line {
+      position: absolute;
+      background-color: rgba(52, 211, 153, 0.9);
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+      transition: transform 0.06s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <div class="crt-scanline"></div>
+
+  <!-- 全域提示訊息浮層 -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 頂部戰術狀態列 -->
+  <header class="bg-[#0e1210] border-b border-[#222b27] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/50 flex items-center justify-center text-amber-400 font-black text-lg">
+        ☢
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-black tracking-wider text-stone-100 uppercase">暗區撤離 3D：零號行動</h1>
+          <span class="text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">3D MULTIPLAYER</span>
+        </div>
+        <div class="flex items-center gap-2.5 text-[11px] font-mono-tech text-stone-400">
+          <span id="ui-net-status" class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 多分頁即時連機就緒</span>
+          <button onclick="openNetConfigModal()" class="text-[10px] px-1.5 py-0.5 rounded bg-[#1b221f] hover:bg-[#26302c] border border-[#32403a] text-amber-300 transition">⚙ 連機設定</button>
+          <span>在線: <strong id="ui-online-count" class="text-sky-400">1 人在線</strong></span>
+          <span class="hidden md:inline">ID: <span id="ui-player-id" class="text-stone-300">---</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+      <button onclick="openSocialModal()" class="relative px-3 py-1.5 rounded-lg bg-[#151b18] hover:bg-[#1e2723] border border-sky-500/40 text-sky-300 text-xs font-bold flex items-center gap-1.5 transition">
+        <span>👥 好友 / 小隊</span>
+        <span id="ui-squad-badge" class="px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-200 font-mono-tech text-[10px]">1/4</span>
+        <span id="ui-friend-req-dot" class="hidden w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+      </button>
+
+      <div class="bg-[#141917] border border-[#25302b] rounded-lg px-3 py-1.5 flex items-center gap-2">
+        <span class="text-xs text-stone-400">戰術等級</span>
+        <span id="ui-level" class="font-mono-tech font-bold text-emerald-400 text-sm">LV.1</span>
+      </div>
+      <div class="bg-[#141917] border border-amber-500/30 rounded-lg px-3 py-1.5 flex items-center gap-2">
+        <span class="text-xs text-amber-400/80">盧布資金</span>
+        <span id="ui-money" class="font-mono-tech font-bold text-amber-400 text-sm">₽ 45,000</span>
+      </div>
+      <button id="btn-audio-toggle" onclick="toggleAudio()" class="bg-[#141917] hover:bg-[#1d2421] border border-[#25302b] rounded-lg px-3 py-1.5 text-xs font-semibold text-stone-300 transition">
+        🔊 音效：開
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 1. 基地整備與黑市大廳 ==================== -->
+  <main id="screen-hideout" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- 左側：幹員裝備配置 (4欄) -->
+    <section class="lg:col-span-4 bg-[#101412] border border-[#222b27] rounded-xl p-4 flex flex-col gap-4">
+      <div class="flex items-center justify-between border-b border-[#222b27] pb-2.5">
+        <h2 class="text-sm font-bold tracking-wide text-stone-100 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span> 特戰幹員出擊配置
+        </h2>
+        <span id="ui-loadout-value" class="text-xs font-mono-tech text-stone-400">裝備總值: ₽ 0</span>
+      </div>
+
+      <!-- 裝備槽位 -->
+      <div class="grid grid-cols-3 gap-2.5">
+        <div onclick="unequipSlot('weapon')" class="cursor-pointer bg-[#151b18] hover:bg-[#1a221e] border border-[#2b3631] rounded-lg p-2.5 flex flex-col items-center justify-between min-h-[104px] transition group relative">
+          <span class="text-[10px] font-mono-tech text-stone-400 uppercase">主武器</span>
+          <div id="slot-weapon" class="my-1 text-center"></div>
+          <span class="text-[10px] text-stone-500 group-hover:text-rose-400">點擊卸下</span>
+        </div>
+
+        <div onclick="unequipSlot('armor')" class="cursor-pointer bg-[#151b18] hover:bg-[#1a221e] border border-[#2b3631] rounded-lg p-2.5 flex flex-col items-center justify-between min-h-[104px] transition group relative">
+          <span class="text-[10px] font-mono-tech text-stone-400 uppercase">戰術防彈衣</span>
+          <div id="slot-armor" class="my-1 text-center"></div>
+          <span class="text-[10px] text-stone-500 group-hover:text-rose-400">點擊卸下</span>
+        </div>
+
+        <div onclick="unequipSlot('backpack')" class="cursor-pointer bg-[#151b18] hover:bg-[#1a221e] border border-[#2b3631] rounded-lg p-2.5 flex flex-col items-center justify-between min-h-[104px] transition group relative">
+          <span class="text-[10px] font-mono-tech text-stone-400 uppercase">戰術背包</span>
+          <div id="slot-backpack" class="my-1 text-center"></div>
+          <span class="text-[10px] text-stone-500 group-hover:text-rose-400">點擊卸下</span>
+        </div>
+      </div>
+
+      <!-- 角色屬性面板 -->
+      <div class="bg-[#141917] border border-[#222b27] rounded-lg p-3 grid grid-cols-2 gap-2.5 text-xs">
+        <div class="flex justify-between">
+          <span class="text-stone-400">生命上限：</span>
+          <span id="stat-hp" class="font-mono-tech font-bold text-emerald-400">100</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-stone-400">護甲減傷：</span>
+          <span id="stat-armor" class="font-mono-tech font-bold text-sky-400">0%</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-stone-400">武器傷害：</span>
+          <span id="stat-dmg" class="font-mono-tech font-bold text-amber-400">15</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-stone-400">背包容量：</span>
+          <span id="stat-cap" class="font-mono-tech font-bold text-purple-400">6 格</span>
+        </div>
+      </div>
+
+      <!-- 隨身戰術背包 -->
+      <div class="flex-1 flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-stone-300">隨身戰術背包 (攜帶物資/彈藥)</span>
+          <span id="ui-backpack-count" class="text-xs font-mono-tech text-stone-400">0 / 6</span>
+        </div>
+        <div id="grid-backpack" class="grid grid-cols-3 sm:grid-cols-4 gap-2 bg-[#0c0f0e] border border-[#1f2723] rounded-lg p-2.5 min-h-[140px] content-start"></div>
+      </div>
+
+      <!-- 任務地圖選擇與出擊按鈕 -->
+      <div class="border-t border-[#222b27] pt-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold text-stone-300">選擇 3D 滲透戰區：</label>
+          <span id="ui-squad-deploy-note" class="text-[10px] font-mono-tech text-sky-400">單人滲透 / 多人同區</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="map-btn-industrial" onclick="selectMap('industrial')" class="p-2 rounded-lg border border-emerald-500 bg-emerald-500/15 text-left transition">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-emerald-300">🏭 廢棄工業園區</span>
+              <span id="zone-count-industrial" class="text-[10px] font-mono-tech px-1.5 py-0.2 rounded bg-emerald-950 text-emerald-300">0 人在線</span>
+            </div>
+            <div class="text-[10px] text-stone-400 mt-0.5">難度：普通 | 多人PVP+AI</div>
+          </button>
+          <button id="map-btn-lab" onclick="selectMap('lab')" class="p-2 rounded-lg border border-[#2b3631] bg-[#151b18] hover:border-amber-500/50 text-left transition">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-300">☣ 零號地下實驗室</span>
+              <span id="zone-count-lab" class="text-[10px] font-mono-tech px-1.5 py-0.2 rounded bg-amber-950 text-amber-300">0 人在線</span>
+            </div>
+            <div class="text-[10px] text-stone-400 mt-0.5">難度：高危 | 頂級高價值物資</div>
+          </button>
+        </div>
+
+        <button onclick="deployRaid()" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-stone-950 font-black text-sm tracking-widest uppercase shadow-lg shadow-amber-500/20 transition transform active:scale-[0.99] flex items-center justify-center gap-2">
+          <span>🚁 部署進入 3D 多人戰區</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 中間：基地安全倉庫 (4欄) -->
+    <section class="lg:col-span-4 bg-[#101412] border border-[#222b27] rounded-xl p-4 flex flex-col">
+      <div class="flex items-center justify-between border-b border-[#222b27] pb-2.5 mb-3">
+        <h2 class="text-sm font-bold tracking-wide text-stone-100 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span> 基地安全倉庫
+        </h2>
+        <span id="ui-stash-count" class="text-xs font-mono-tech text-stone-400">0 / 24 格</span>
+      </div>
+      <p class="text-[11px] text-stone-400 mb-2.5">點擊物品可裝備或移入隨身背包；右鍵或點擊下方按鈕可快速出售變現。</p>
+
+      <div id="grid-stash" class="flex-1 grid grid-cols-3 sm:grid-cols-4 gap-2 bg-[#0c0f0e] border border-[#1f2723] rounded-lg p-2.5 min-h-[340px] content-start overflow-y-auto"></div>
+
+      <div class="mt-3 pt-3 border-t border-[#222b27] flex items-center justify-between gap-2">
+        <button onclick="sellAllValuables()" class="flex-1 py-2 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition">
+          💰 一鍵出售所有高價值戰利品
+        </button>
+      </div>
+    </section>
+
+    <!-- 右側：黑市軍火商人 (4欄) -->
+    <section class="lg:col-span-4 bg-[#101412] border border-[#222b27] rounded-xl p-4 flex flex-col">
+      <div class="flex items-center justify-between border-b border-[#222b27] pb-2.5 mb-3">
+        <h2 class="text-sm font-bold tracking-wide text-stone-100 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span> 黑市軍火商「老鬼」
+        </h2>
+        <span class="text-[11px] font-mono-tech text-amber-400">即時補貨</span>
+      </div>
+
+      <div class="flex gap-1.5 mb-3">
+        <button onclick="setShopFilter('all')" id="shop-tab-all" class="px-2.5 py-1 rounded text-xs font-bold bg-amber-500 text-stone-950">全部</button>
+        <button onclick="setShopFilter('weapon')" id="shop-tab-weapon" class="px-2.5 py-1 rounded text-xs font-bold bg-[#18201c] text-stone-300 hover:bg-[#222d28]">武器</button>
+        <button onclick="setShopFilter('armor')" id="shop-tab-armor" class="px-2.5 py-1 rounded text-xs font-bold bg-[#18201c] text-stone-300 hover:bg-[#222d28]">防具/背包</button>
+        <button onclick="setShopFilter('consumable')" id="shop-tab-consumable" class="px-2.5 py-1 rounded text-xs font-bold bg-[#18201c] text-stone-300 hover:bg-[#222d28]">醫療/彈藥</button>
+      </div>
+
+      <div id="grid-shop" class="flex-1 flex flex-col gap-2 overflow-y-auto max-h-[430px] pr-1"></div>
+
+      <div class="mt-3 pt-2.5 border-t border-[#222b27] text-[11px] text-stone-400 flex items-center justify-between">
+        <span>💡 提示：進入 3D 戰區後點擊畫面鎖定準星射擊！</span>
+        <button onclick="claimEmergencyKit()" class="text-amber-400 hover:underline font-semibold">領取低保物資</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 2. 3D 戰區行動畫面 ==================== -->
+  <main id="screen-raid" class="hidden flex-1 flex flex-col relative select-none overflow-hidden" style="height: calc(100vh - 58px);">
+    <div id="canvas-container" class="flex-1">
+      <!-- 受擊紅血暗角遮罩 -->
+      <div id="damage-vignette" class="pointer-events-none absolute inset-0 z-10 opacity-0 transition-opacity duration-150" style="background: radial-gradient(circle, transparent 50%, rgba(220, 38, 38, 0.65) 100%);"></div>
+
+      <!-- 開鏡暗角 -->
+      <div id="ads-vignette" class="pointer-events-none absolute inset-0 z-10 opacity-0 transition-opacity duration-150" style="background: radial-gradient(circle, transparent 42%, rgba(0, 0, 0, 0.85) 100%);"></div>
+
+      <!-- 中央動態戰術準星 -->
+      <div id="crosshair" class="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-8 h-8">
+        <div id="ch-top" class="crosshair-line w-[2px] h-2 left-1/2 -translate-x-1/2 top-0"></div>
+        <div id="ch-bottom" class="crosshair-line w-[2px] h-2 left-1/2 -translate-x-1/2 bottom-0"></div>
+        <div id="ch-left" class="crosshair-line h-[2px] w-2 top-1/2 -translate-y-1/2 left-0"></div>
+        <div id="ch-right" class="crosshair-line h-[2px] w-2 top-1/2 -translate-y-1/2 right-0"></div>
+        <div class="w-1 h-1 rounded-full bg-emerald-400 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></div>
+        <div id="hit-marker" class="opacity-0 transition-opacity duration-75 absolute inset-0 flex items-center justify-center text-rose-500 font-black text-lg">✕</div>
+      </div>
+
+      <!-- 3D 滑鼠鎖定啟動遮罩 -->
+      <div id="pointer-lock-overlay" onclick="request3DPointerLock()" class="cursor-pointer absolute inset-0 z-30 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center p-4 text-center">
+        <div class="bg-[#101412]/95 border border-amber-500/50 rounded-2xl p-6 max-w-md shadow-2xl">
+          <div class="text-3xl mb-2">🎯</div>
+          <h3 class="text-lg font-black text-amber-400 tracking-wider mb-1">點擊畫面進入 3D 戰術視角</h3>
+          <p class="text-xs text-stone-300 leading-relaxed mb-4">
+            進入戰場後將鎖定滑鼠以進行 360° 自由環顧與精準瞄準。<br/>
+            已開啟即時多人同步，戰場內可能遭遇其他連線特戰幹員！
+          </p>
+          <div class="grid grid-cols-2 gap-2 text-[11px] font-mono-tech text-left bg-[#0a0d0c] p-3 rounded-lg border border-[#222b27] text-stone-300 mb-4">
+            <div><span class="text-amber-400">WASD</span> 戰術移動</div>
+            <div><span class="text-amber-400">滑鼠左鍵</span> 射擊</div>
+            <div><span class="text-amber-400">滑鼠右鍵</span> 精準開鏡</div>
+            <div><span class="text-amber-400">R 鍵</span> 更換彈匣</div>
+            <div><span class="text-amber-400">F 鍵</span> 搜刮物資箱</div>
+            <div><span class="text-amber-400">V 鍵</span> 切換第一/第三人稱</div>
+            <div><span class="text-amber-400">Shift / Space</span> 衝刺 / 跳躍</div>
+            <div><span class="text-amber-400">1 / 2 鍵</span> 醫療包 / 止痛藥</div>
+          </div>
+          <button class="w-full py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs tracking-widest uppercase">
+            立即接管戰場控制權
+          </button>
+        </div>
+      </div>
+
+      <!-- 頂部 HUD：撤離倒數、戰區情報與右上角 2D 雷達小地圖 -->
+      <div class="absolute top-3 left-3 right-3 flex items-start justify-between pointer-events-none z-20">
+        <!-- 左上角：戰區與撤離狀態 -->
+        <div class="flex flex-col gap-2">
+          <div class="bg-[#0d110f]/90 backdrop-blur border border-[#25302b] rounded-lg px-3.5 py-2 flex items-center gap-4">
+            <div>
+              <div class="text-[10px] text-stone-400 uppercase font-mono-tech">行動戰區</div>
+              <div id="hud-map-name" class="text-xs font-bold text-emerald-400">廢棄工業園區</div>
+            </div>
+            <div class="h-6 w-[1px] bg-[#25302b]"></div>
+            <div>
+              <div class="text-[10px] text-stone-400 uppercase font-mono-tech">戰區剩餘時間</div>
+              <div id="hud-timer" class="text-sm font-mono-tech font-black text-amber-400">08:00</div>
+            </div>
+            <div class="h-6 w-[1px] bg-[#25302b]"></div>
+            <div>
+              <div class="text-[10px] text-stone-400 uppercase font-mono-tech">背包估值</div>
+              <div id="hud-loot-val" class="text-xs font-mono-tech font-bold text-amber-300">₽ 0</div>
+            </div>
+            <div class="h-6 w-[1px] bg-[#25302b]"></div>
+            <div>
+              <div class="text-[10px] text-stone-400 uppercase font-mono-tech">同區幹員</div>
+              <div id="hud-players-count" class="text-xs font-mono-tech font-bold text-sky-400">1 人</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 pointer-events-auto">
+            <span id="hud-camera-mode" class="bg-[#0d110f]/85 border border-[#25302b] rounded px-2 py-1 text-[10px] font-mono-tech text-sky-300">視角：第一人稱 (FPP)</span>
+            <button onclick="toggle3DCameraMode()" class="bg-[#151b18] hover:bg-[#1f2824] border border-[#2b3631] rounded px-2 py-1 text-[10px] font-bold text-stone-200">切換視角 [V]</button>
+            <button onclick="openRaidBackpack()" class="bg-[#151b18] hover:bg-[#1f2824] border border-[#2b3631] rounded px-2 py-1 text-[10px] font-bold text-amber-300">戰術背包 [TAB]</button>
+          </div>
+
+          <!-- 擊殺播報紀錄 -->
+          <div id="hud-killfeed" class="flex flex-col gap-1 max-w-xs"></div>
+        </div>
+
+        <!-- 撤離點進度條 -->
+        <div id="hud-extract-box" class="hidden bg-emerald-950/95 border border-emerald-400 rounded-xl px-5 py-3 text-center shadow-lg shadow-emerald-500/30">
+          <div class="text-xs font-black text-emerald-300 tracking-wider animate-pulse">🚁 綠色煙霧信標已確認！保持在撤離區內</div>
+          <div id="hud-extract-timer" class="text-2xl font-mono-tech font-black text-white mt-0.5">5.0s</div>
+        </div>
+
+        <!-- 右上角：2D 戰術雷達小地圖 -->
+        <div class="flex flex-col items-end gap-1.5">
+          <div class="bg-[#0d110f]/90 border border-[#2c3832] rounded-xl p-1.5 shadow-xl">
+            <canvas id="minimapCanvas" width="144" height="144" class="rounded-lg block"></canvas>
+          </div>
+          <span class="text-[10px] font-mono-tech text-stone-400 bg-black/60 px-2 py-0.5 rounded">🟢友軍 🔵幹員 🔴敵軍 🟩撤離點</span>
+        </div>
+      </div>
+
+      <!-- 中央互動提示 (F鍵搜刮) -->
+      <div id="hud-interact-prompt" class="hidden pointer-events-none absolute top-[60%] left-1/2 -translate-x-1/2 z-20 bg-[#0d110f]/95 border border-amber-400/80 rounded-lg px-4 py-2 text-center shadow-lg">
+        <span class="text-xs font-bold text-amber-300">按 <kbd class="px-1.5 py-0.5 bg-amber-500 text-stone-950 rounded font-mono-tech font-black">F</kbd> 搜刮 <span id="hud-interact-name">物資箱</span></span>
+      </div>
+
+      <!-- 底部 HUD：血量、體力、彈藥與快捷道具 -->
+      <div class="absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-3 pointer-events-none z-20">
+        <!-- 左下：生命與護甲 -->
+        <div class="bg-[#0d110f]/90 backdrop-blur border border-[#25302b] rounded-xl p-3 w-64 pointer-events-auto">
+          <div class="flex justify-between text-xs font-bold mb-1">
+            <span class="text-emerald-400">HP 生命值</span>
+            <span id="hud-hp-text" class="font-mono-tech text-stone-200">100 / 100</span>
+          </div>
+          <div class="w-full h-2.5 bg-stone-900 rounded-full overflow-hidden mb-2.5">
+            <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-150" style="width: 100%"></div>
+          </div>
+
+          <div class="flex justify-between text-[11px] font-bold mb-1">
+            <span class="text-sky-400">SP 體力值</span>
+            <span id="hud-stam-text" class="font-mono-tech text-stone-300">100%</span>
+          </div>
+          <div class="w-full h-1.5 bg-stone-900 rounded-full overflow-hidden">
+            <div id="hud-stam-bar" class="h-full bg-sky-400 transition-all duration-75" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- 中下：快捷醫療道具欄 -->
+        <div class="flex items-center gap-2 pointer-events-auto bg-[#0d110f]/90 border border-[#25302b] rounded-xl p-2">
+          <button onclick="useQuickHeal('medkit')" class="px-3 py-1.5 rounded-lg bg-[#161d1a] hover:bg-[#202a25] border border-[#2c3832] text-left transition">
+            <div class="text-[10px] font-mono-tech text-amber-400">[1] 戰術急救包</div>
+            <div id="hud-medkit-count" class="text-xs font-bold text-stone-200">剩餘: 0</div>
+          </button>
+          <button onclick="useQuickHeal('painkiller')" class="px-3 py-1.5 rounded-lg bg-[#161d1a] hover:bg-[#202a25] border border-[#2c3832] text-left transition">
+            <div class="text-[10px] font-mono-tech text-sky-400">[2] 腎上腺素</div>
+            <div id="hud-painkiller-count" class="text-xs font-bold text-stone-200">剩餘: 0</div>
+          </button>
+        </div>
+
+        <!-- 右下：武器彈藥狀態 -->
+        <div class="bg-[#0d110f]/90 backdrop-blur border border-[#25302b] rounded-xl p-3 w-64 text-right pointer-events-auto">
+          <div id="hud-weapon-name" class="text-xs font-bold text-amber-400 truncate">PM-9 制式手槍</div>
+          <div class="flex items-baseline justify-end gap-1.5 mt-1">
+            <span id="hud-ammo-mag" class="text-2xl font-mono-tech font-black text-stone-100">12</span>
+            <span class="text-xs text-stone-500 font-mono-tech">/</span>
+            <span id="hud-ammo-reserve" class="text-sm font-mono-tech font-bold text-stone-400">60</span>
+          </div>
+          <div id="hud-reload-hint" class="text-[10px] font-mono-tech text-stone-400 mt-0.5">[R] 換彈 | [右鍵] 開鏡</div>
+        </div>
+      </div>
+
+      <!-- 搜刮 / 隨身背包彈窗覆蓋層 -->
+      <div id="loot-modal" class="hidden absolute inset-0 z-30 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-[#111513] border border-[#2c3832] rounded-2xl w-full max-w-3xl p-4 sm:p-5 shadow-2xl flex flex-col gap-4 max-h-[90vh]">
+          <div class="flex items-center justify-between border-b border-[#222b27] pb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-lg">📦</span>
+              <div>
+                <h3 id="loot-modal-title" class="text-sm font-black text-amber-400">軍用物資箱</h3>
+                <p class="text-[11px] text-stone-400">點擊物資轉移至隨身背包；未辨識物品將自動進行安全掃描</p>
+              </div>
+            </div>
+            <button onclick="closeLootModal()" class="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs font-bold text-stone-200">關閉 [ESC / F]</button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto">
+            <!-- 左側：容器內容 -->
+            <div id="loot-container-panel" class="bg-[#0b0e0d] border border-[#1f2723] rounded-xl p-3 flex flex-col">
+              <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-bold text-amber-300">容器內物資</span>
+                <button onclick="takeAllLoot()" class="text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 font-bold">全部拿取</button>
+              </div>
+              <div id="loot-container-grid" class="grid grid-cols-3 gap-2 min-h-[180px] content-start"></div>
+            </div>
+
+            <!-- 右側：玩家隨身背包 -->
+            <div class="bg-[#0b0e0d] border border-[#1f2723] rounded-xl p-3 flex flex-col">
+              <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-bold text-emerald-400">隨身戰術背包 (點擊使用或丟棄)</span>
+                <span id="loot-modal-bp-cap" class="text-xs font-mono-tech text-stone-400">0 / 6</span>
+              </div>
+              <div id="loot-player-grid" class="grid grid-cols-3 gap-2 min-h-[180px] content-start"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 3. 撤離 / 陣亡結算畫面 ==================== -->
+  <main id="screen-result" class="hidden flex-1 max-w-2xl w-full mx-auto p-4 sm:p-8 flex flex-col justify-center">
+    <div id="result-card" class="bg-[#101412] border-2 border-emerald-500/50 rounded-2xl p-6 sm:p-8 shadow-2xl text-center">
+      <div id="result-badge" class="inline-block px-3 py-1 rounded-full text-xs font-mono-tech font-black tracking-widest uppercase mb-3 bg-emerald-500/20 text-emerald-400">
+        EXTRACTION SUCCESSFUL
+      </div>
+      <h2 id="result-title" class="text-2xl sm:text-3xl font-black text-stone-100 mb-2">成功撤離戰區！</h2>
+      <p id="result-subtitle" class="text-xs sm:text-sm text-stone-400 mb-6">所有帶出的戰利品已安全轉移至基地倉庫。</p>
+
+      <div class="grid grid-cols-3 gap-3 bg-[#0b0e0d] border border-[#1f2723] rounded-xl p-4 mb-6">
+        <div>
+          <div class="text-[11px] text-stone-400">擊敗敵人</div>
+          <div id="res-kills" class="text-lg font-mono-tech font-black text-rose-400 mt-0.5">0</div>
+        </div>
+        <div>
+          <div class="text-[11px] text-stone-400">帶出物資估值</div>
+          <div id="res-value" class="text-lg font-mono-tech font-black text-amber-400 mt-0.5">₽ 0</div>
+        </div>
+        <div>
+          <div class="text-[11px] text-stone-400">獲得經驗值</div>
+          <div id="res-xp" class="text-lg font-mono-tech font-black text-emerald-400 mt-0.5">+0 XP</div>
+        </div>
+      </div>
+
+      <div class="text-left mb-6">
+        <div class="text-xs font-bold text-stone-300 mb-2">本次帶出物資清單：</div>
+        <div id="res-items-list" class="grid grid-cols-3 sm:grid-cols-4 gap-2 bg-[#0b0e0d] border border-[#1f2723] rounded-xl p-3 max-h-48 overflow-y-auto"></div>
+      </div>
+
+      <button onclick="returnToHideout()" class="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-sm tracking-wider uppercase transition">
+        返回基地倉庫整備
+      </button>
+    </div>
+  </main>
+
+  <!-- ==================== 4. 好友通訊錄與戰術小隊管理彈窗 ==================== -->
+  <div id="social-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#111513] border border-[#2c3832] rounded-2xl w-full max-w-2xl p-5 shadow-2xl flex flex-col gap-4 max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-[#222b27] pb-3">
+        <div class="flex items-center gap-2.5">
+          <span class="text-xl">👥</span>
+          <div>
+            <h3 class="text-sm font-black text-sky-400">特戰好友通訊錄 & 戰術小隊編組</h3>
+            <p class="text-[11px] text-stone-400">添加好友並組成最多 4 人小隊，戰場內自動開啟友軍識別（綠色光標 & 免傷保護）</p>
+          </div>
+        </div>
+        <button onclick="closeSocialModal()" class="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs font-bold text-stone-200">關閉</button>
+      </div>
+
+      <div class="overflow-y-auto flex flex-col gap-4 pr-1">
+        <!-- 我的幹員 ID 分享欄 -->
+        <div class="bg-[#0b0e0d] border border-[#1f2723] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] text-stone-400 font-mono-tech">我的完整幹員識別碼（分享給好友即可添加）</div>
+            <div id="social-my-id" class="text-xs sm:text-sm font-mono-tech font-bold text-emerald-400 select-all mt-0.5">---</div>
+          </div>
+          <button onclick="copyMyOperatorId()" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition">
+            📋 複製我的 ID
+          </button>
+        </div>
+
+        <!-- 搜尋添加好友 -->
+        <div class="flex gap-2">
+          <input id="input-friend-id" type="text" placeholder="輸入好友的完整幹員識別碼 (例如: PMC-XXXXXX)..." class="flex-1 bg-[#0b0e0d] border border-[#2c3832] focus:border-sky-400 rounded-lg px-3 py-2 text-xs font-mono-tech text-stone-100 outline-none" />
+          <button onclick="sendFriendRequestUI()" class="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-stone-950 font-black text-xs transition whitespace-nowrap">
+            ➕ 發送好友申請
+          </button>
+        </div>
+
+        <!-- 當前戰術小隊成員 -->
+        <div class="bg-[#0d1210] border border-sky-500/30 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-sky-300">🛡️ 當前戰術小隊 (<span id="social-squad-count">1</span>/4)</span>
+            <button id="btn-leave-squad" onclick="leaveCurrentSquad()" class="hidden text-[11px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40 font-bold">離開小隊</button>
+          </div>
+          <div id="social-squad-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+        </div>
+
+        <!-- 收到的好友申請與組隊邀請 -->
+        <div id="social-requests-box" class="hidden bg-amber-950/20 border border-amber-500/40 rounded-xl p-3">
+          <div class="text-xs font-bold text-amber-300 mb-2">📩 待處理通知與組隊邀請</div>
+          <div id="social-requests-list" class="flex flex-col gap-2"></div>
+        </div>
+
+        <!-- 好友名單 -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-stone-300">📋 好友名單 (<span id="social-friend-count">0</span>)</span>
+            <span class="text-[10px] text-stone-400">點擊在線好友可邀請組隊或跟隨部署</span>
+          </div>
+          <div id="social-friends-list" class="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 5. 跨網路雲端連機設定彈窗 ==================== -->
+  <div id="net-config-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#111513] border border-amber-500/40 rounded-xl w-full max-w-lg p-5 flex flex-col gap-3 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#222b27] pb-2">
+        <h3 class="text-sm font-black text-amber-400">🌐 多人連機通道設定</h3>
+        <button onclick="closeNetConfigModal()" class="px-2.5 py-1 rounded bg-stone-800 hover:bg-stone-700 text-xs font-bold text-stone-200">關閉</button>
+      </div>
+      <p class="text-xs text-stone-300 leading-relaxed">
+        目前預設已開啟 <strong class="text-emerald-400">同裝置多分頁即時連機</strong>（只要再開一個相同網頁分頁，就能立刻互加好友、組隊與 3D 對戰！）。<br/>
+        若要與<strong>不同電腦/手機的朋友跨網路連機</strong>，請貼上您的 Firebase 專案 <code class="text-amber-300">firebaseConfig</code> JSON 設定：
+      </p>
+      <textarea id="input-firebase-json" rows="6" placeholder='{"apiKey": "...", "authDomain": "...", "projectId": "...", ...}' class="w-full bg-[#0b0e0d] border border-[#2c3832] focus:border-amber-400 rounded-lg p-2.5 text-xs font-mono-tech text-stone-200 outline-none"></textarea>
+      <div class="flex justify-end gap-2">
+        <button onclick="applyCustomFirebaseConfig()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs transition">套用並連線至雲端戰區</button>
+      </div>
+    </div>
+  </div>
+
+<!-- ==================== 多人即時連線與雲端存檔引擎 ==================== -->
+<script type="module">
+  import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+  import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+  import { getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+  const appId = typeof __app_id !== 'undefined' ? __app_id : 'zero-protocol-3d-default';
+  let firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+
+  let db = null;
+  let auth = null;
+  let currentUser = null;
+  let myUserId = 'PMC-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+  let localChannel = null;
+  let cloudConnected = false;
+
+  window.MP = {
+    ready: false,
+    userId: myUserId,
+    onlinePlayers: {},
+    friends: [],
+    incomingRequests: [],
+    squadMembers: [myUserId],
+    processedEvents: new Set(),
+    lastSyncTime: 0
+  };
+
+  function setupLocalBroadcastChannel() {
+    if (typeof BroadcastChannel === 'undefined') return;
+    localChannel = new BroadcastChannel('zero_protocol_3d_local_net');
+    window.MP.ready = true;
+
+    localChannel.onmessage = (e) => {
+      const msg = e.data;
+      if (!msg || msg.senderId === myUserId) return;
+
+      if (msg.type === 'presence') {
+        window.MP.onlinePlayers[msg.senderId] = { uid: msg.senderId, ...msg.payload, updatedAt: Date.now() };
+        refreshOnlineCounters();
+      } else if (msg.type === 'social_packet' && msg.targetUid === myUserId) {
+        if (msg.packet.kind === 'friend_req') {
+          if (!window.MP.friends.includes(msg.senderId) && !window.MP.incomingRequests.some(r => r.fromUid === msg.senderId && r.kind === 'friend_req')) {
+            window.MP.incomingRequests.push({ docId: 'local_req_' + msg.senderId, kind: 'friend_req', fromUid: msg.senderId });
+            if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+            if (typeof showToast === 'function') showToast(`收到來自 ${msg.senderId} 的好友申請！`, 'info');
+          }
+        } else if (msg.packet.kind === 'friend_accept') {
+          if (!window.MP.friends.includes(msg.senderId)) {
+            window.MP.friends.push(msg.senderId);
+            if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+            if (typeof showToast === 'function') showToast(`${msg.senderId} 已接受你的好友申請！`, 'success');
+          }
+        } else if (msg.packet.kind === 'squad_invite') {
+          window.MP.incomingRequests.push({
+            docId: 'local_sq_' + Date.now(),
+            kind: 'squad_invite',
+            fromUid: msg.senderId,
+            mapId: msg.packet.mapId,
+            squadMembers: msg.packet.squadMembers
+          });
+          if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+          if (typeof showToast === 'function') showToast(`收到 ${msg.senderId} 的戰術小隊邀請！`, 'info');
+        }
+      } else if (msg.type === 'combat_event') {
+        if (typeof window.handleIncomingCombatEvent === 'function') {
+          window.handleIncomingCombatEvent({ ...msg.payload, senderId: msg.senderId });
+        }
+      }
+    };
+
+    setInterval(() => {
+      const now = Date.now();
+      Object.keys(window.MP.onlinePlayers).forEach(uid => {
+        if (now - (window.MP.onlinePlayers[uid].updatedAt || 0) > 6000) {
+          delete window.MP.onlinePlayers[uid];
+        }
+      });
+      refreshOnlineCounters();
+      if (!cloudConnected && window.getCurrentPresencePayload) {
+        localChannel.postMessage({ type: 'presence', senderId: myUserId, payload: window.getCurrentPresencePayload() });
+      }
+    }, 1000);
+  }
+
+  function refreshOnlineCounters() {
+    const players = Object.values(window.MP.onlinePlayers);
+    const totalOnline = players.length + 1;
+    let zoneCounts = { industrial: 0, lab: 0 };
+    if (window.getCurrentPresencePayload) {
+      const me = window.getCurrentPresencePayload();
+      if (me.inRaid && zoneCounts[me.mapId] !== undefined) zoneCounts[me.mapId]++;
+    }
+    players.forEach(p => {
+      if (p.inRaid && zoneCounts[p.mapId] !== undefined) zoneCounts[p.mapId]++;
+    });
+
+    const onlineEl = document.getElementById('ui-online-count');
+    if (onlineEl) onlineEl.textContent = `${totalOnline} 人在線`;
+    const z1 = document.getElementById('zone-count-industrial');
+    const z2 = document.getElementById('zone-count-lab');
+    if (z1) z1.textContent = `${zoneCounts.industrial} 人在線`;
+    if (z2) z2.textContent = `${zoneCounts.lab} 人在線`;
+
+    if (typeof window.syncRemotePlayers3D === 'function') window.syncRemotePlayers3D();
+    if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+  }
+
+  async function initMultiplayer(customCfg = null) {
+    if (customCfg) firebaseConfig = customCfg;
+    const pidEl = document.getElementById('ui-player-id');
+    if (pidEl) pidEl.textContent = myUserId;
+    const socialIdEl = document.getElementById('social-my-id');
+    if (socialIdEl) socialIdEl.textContent = myUserId;
+
+    if (!localChannel) setupLocalBroadcastChannel();
+
+    if (!firebaseConfig) {
+      const statusEl = document.getElementById('ui-net-status');
+      if (statusEl) statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 多分頁即時連機就緒`;
+      return;
+    }
+
+    try {
+      const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app);
+
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token && !customCfg) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+      currentUser = auth.currentUser;
+      if (!currentUser) return;
+      myUserId = currentUser.uid;
+      window.MP.userId = myUserId;
+      window.MP.squadMembers = [myUserId];
+      window.MP.ready = true;
+      cloudConnected = true;
+      if (pidEl) pidEl.textContent = myUserId;
+      if (socialIdEl) socialIdEl.textContent = myUserId;
+
+      await loadCloudProfile();
+
+      const socialInboxCol = collection(db, 'artifacts', appId, 'public', 'data', `social_${myUserId}`);
+      onSnapshot(socialInboxCol, (snapshot) => {
+        const friendsSet = new Set(window.MP.friends || []);
+        const requests = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (!d) return;
+          if (d.kind === 'friend_edge' && d.friendUid) {
+            friendsSet.add(d.friendUid);
+          } else if (d.kind === 'friend_req' || d.kind === 'squad_invite') {
+            requests.push({ docId: docSnap.id, ...d });
+          }
+        });
+        window.MP.friends = Array.from(friendsSet);
+        window.MP.incomingRequests = requests;
+        if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+      }, (err) => console.warn(err));
+
+      const presenceCol = collection(db, 'artifacts', appId, 'public', 'data', 'presence');
+      onSnapshot(presenceCol, (snapshot) => {
+        const now = Date.now();
+        const activePlayers = {};
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (!data || !data.updatedAt) return;
+          if (now - data.updatedAt < 12000 && docSnap.id !== myUserId) {
+            activePlayers[docSnap.id] = { uid: docSnap.id, ...data };
+          }
+        });
+        window.MP.onlinePlayers = { ...window.MP.onlinePlayers, ...activePlayers };
+        refreshOnlineCounters();
+      }, (err) => console.warn(err));
+
+      const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', 'combat_events');
+      onSnapshot(eventsCol, (snapshot) => {
+        const now = Date.now();
+        snapshot.docChanges().forEach((change) => {
+          if (change.type === 'added') {
+            const evId = change.doc.id;
+            const ev = change.doc.data();
+            if (window.MP.processedEvents.has(evId)) return;
+            window.MP.processedEvents.add(evId);
+            if (now - ev.timestamp > 8000) return;
+            if (ev.senderId === myUserId) return;
+            if (typeof window.handleIncomingCombatEvent === 'function') {
+              window.handleIncomingCombatEvent(ev);
+            }
+          }
+        });
+      }, (err) => console.warn(err));
+
+      const statusEl = document.getElementById('ui-net-status');
+      if (statusEl) statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 雲端多人戰區已連線`;
+
+      setInterval(() => {
+        if (window.syncMyPresence) {
+          window.syncMyPresence(window.getCurrentPresencePayload ? window.getCurrentPresencePayload() : { inRaid: false });
+        }
+      }, 1500);
+    } catch (err) {
+      const statusEl = document.getElementById('ui-net-status');
+      if (statusEl) statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> 多分頁即時連機就緒`;
+    }
+  }
+
+  window.reinitCloudWithConfig = function(cfgObj) {
+    initMultiplayer(cfgObj);
+  };
+
+  async function loadCloudProfile() {
+    if (!currentUser || !db) return;
+    try {
+      const profileRef = doc(db, 'artifacts', appId, 'users', myUserId, 'profile', 'saveData');
+      const snap = await getDoc(profileRef);
+      if (snap.exists() && window.applyCloudSaveData) {
+        window.applyCloudSaveData(snap.data());
+      } else if (window.saveCloudProfile) {
+        window.saveCloudProfile();
+      }
+    } catch (e) {}
+  }
+
+  window.saveCloudProfile = async function() {
+    if (!currentUser || !db || !window.exportCloudSaveData) return;
+    try {
+      const profileRef = doc(db, 'artifacts', appId, 'users', myUserId, 'profile', 'saveData');
+      await setDoc(profileRef, { ...window.exportCloudSaveData(), updatedAt: Date.now() }, { merge: true });
+    } catch (e) {}
+  };
+
+  window.syncMyPresence = async function(payload) {
+    const now = Date.now();
+    if (now - window.MP.lastSyncTime < 100) return;
+    window.MP.lastSyncTime = now;
+    if (localChannel) {
+      localChannel.postMessage({ type: 'presence', senderId: myUserId, payload });
+    }
+    if (!currentUser || !db) return;
+    try {
+      const presRef = doc(db, 'artifacts', appId, 'public', 'data', 'presence', myUserId);
+      await setDoc(presRef, { ...payload, updatedAt: now }, { merge: true });
+    } catch (e) {}
+  };
+
+  window.sendCombatEvent = async function(eventPayload) {
+    if (localChannel) {
+      localChannel.postMessage({ type: 'combat_event', senderId: myUserId, payload: eventPayload });
+    }
+    if (!currentUser || !db) return;
+    try {
+      const eventsCol = collection(db, 'artifacts', appId, 'public', 'data', 'combat_events');
+      await addDoc(eventsCol, { ...eventPayload, senderId: myUserId, timestamp: Date.now() });
+    } catch (e) {}
+  };
+
+  window.addFriendCloud = async function(targetUid) {
+    if (!targetUid || targetUid === myUserId) {
+      if (typeof showToast === 'function') showToast('無法添加自己為好友！', 'warn');
+      return;
+    }
+    if ((window.MP.friends || []).includes(targetUid)) {
+      if (typeof showToast === 'function') showToast('該玩家已經在你的好友名單中了', 'info');
+      return;
+    }
+    if (localChannel) {
+      localChannel.postMessage({ type: 'social_packet', senderId: myUserId, targetUid, packet: { kind: 'friend_req' } });
+    }
+    if (!currentUser || !db) {
+      if (typeof showToast === 'function') showToast(`已透過本地通道向 ${targetUid} 發送好友申請！`, 'success');
+      return;
+    }
+    try {
+      const reqRef = doc(db, 'artifacts', appId, 'public', 'data', `social_${targetUid}`, `req_${myUserId}`);
+      await setDoc(reqRef, { kind: 'friend_req', fromUid: myUserId, timestamp: Date.now() });
+      if (typeof showToast === 'function') showToast(`已向幹員 ${targetUid} 發送好友申請！`, 'success');
+    } catch (e) {
+      if (typeof showToast === 'function') showToast('發送申請失敗，請確認對方 ID 是否正確', 'error');
+    }
+  };
+
+  window.acceptFriendCloud = async function(reqDocId, fromUid) {
+    if (reqDocId && reqDocId.startsWith('local_req_')) {
+      if (!window.MP.friends.includes(fromUid)) window.MP.friends.push(fromUid);
+      window.MP.incomingRequests = window.MP.incomingRequests.filter(r => r.docId !== reqDocId);
+      if (localChannel) {
+        localChannel.postMessage({ type: 'social_packet', senderId: myUserId, targetUid: fromUid, packet: { kind: 'friend_accept' } });
+      }
+      if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+      if (typeof showToast === 'function') showToast(`已與 ${fromUid} 成為戰術好友！`, 'success');
+      return;
+    }
+    if (!currentUser || !db) return;
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', `social_${myUserId}`, `friend_${fromUid}`), {
+        kind: 'friend_edge', friendUid: fromUid, addedAt: Date.now()
+      });
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', `social_${fromUid}`, `friend_${myUserId}`), {
+        kind: 'friend_edge', friendUid: myUserId, addedAt: Date.now()
+      });
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', `social_${myUserId}`, reqDocId));
+      if (typeof showToast === 'function') showToast(`已與 ${fromUid} 成為戰術好友！`, 'success');
+    } catch (e) {}
+  };
+
+  window.declineSocialReqCloud = async function(reqDocId) {
+    if (reqDocId && reqDocId.startsWith('local_')) {
+      window.MP.incomingRequests = window.MP.incomingRequests.filter(r => r.docId !== reqDocId);
+      if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+      return;
+    }
+    if (!currentUser || !db) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', `social_${myUserId}`, reqDocId));
+    } catch (e) {}
+  };
+
+  window.removeFriendCloud = async function(friendUid) {
+    window.MP.friends = window.MP.friends.filter(id => id !== friendUid);
+    window.MP.squadMembers = window.MP.squadMembers.filter(id => id !== friendUid);
+    if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+    if (typeof showToast === 'function') showToast(`已移除好友 ${friendUid}`, 'info');
+    if (!currentUser || !db) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', `social_${myUserId}`, `friend_${friendUid}`));
+    } catch (e) {}
+  };
+
+  window.sendSquadInviteCloud = async function(friendUid, mapId) {
+    if (localChannel) {
+      localChannel.postMessage({
+        type: 'social_packet',
+        senderId: myUserId,
+        targetUid: friendUid,
+        packet: { kind: 'squad_invite', mapId: mapId || 'industrial', squadMembers: window.MP.squadMembers }
+      });
+    }
+    if (!currentUser || !db) {
+      if (typeof showToast === 'function') showToast(`已邀請 ${friendUid} 加入戰術小隊！`, 'success');
+      return;
+    }
+    try {
+      const invRef = doc(db, 'artifacts', appId, 'public', 'data', `social_${friendUid}`, `sqinv_${myUserId}`);
+      await setDoc(invRef, {
+        kind: 'squad_invite',
+        fromUid: myUserId,
+        mapId: mapId || 'industrial',
+        squadMembers: window.MP.squadMembers,
+        timestamp: Date.now()
+      });
+      if (typeof showToast === 'function') showToast(`已邀請 ${friendUid} 加入戰術小隊！`, 'success');
+    } catch (e) {}
+  };
+
+  window.acceptSquadInviteCloud = async function(req) {
+    const merged = Array.from(new Set([myUserId, req.fromUid, ...(req.squadMembers || [])])).slice(0, 4);
+    window.MP.squadMembers = merged;
+    if (req.mapId && typeof selectMap === 'function') selectMap(req.mapId);
+    window.MP.incomingRequests = window.MP.incomingRequests.filter(r => r.docId !== req.docId);
+
+    if (typeof window.sendCombatEvent === 'function') {
+      window.sendCombatEvent({ type: 'squad_sync', members: merged, mapId: req.mapId || 'industrial' });
+    }
+    if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+    if (typeof showToast === 'function') showToast(`已加入 ${req.fromUid} 的戰術小隊！`, 'success');
+
+    if (currentUser && db && req.docId && !req.docId.startsWith('local_')) {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', `social_${myUserId}`, req.docId)).catch(() => {});
+    }
+  };
+
+  window.addEventListener('beforeunload', () => {
+    if (currentUser && db) {
+      deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'presence', myUserId)).catch(() => {});
+    }
+  });
+
+  initMultiplayer();
+</script>
+
+<!-- ==================== 遊戲主邏輯與 3D 渲染引擎 ==================== -->
+<script>
+const SFX = {
+  ctx: null,
+  enabled: true,
+  init() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  playTone(freq, type, duration, vol = 0.15, slideFreq = null) {
+    if (!this.enabled) return;
+    this.init();
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+    if (slideFreq) osc.frequency.exponentialRampToValueAtTime(slideFreq, this.ctx.currentTime + duration);
+    gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start();
+    osc.stop(this.ctx.currentTime + duration);
+  },
+  playGunshot(isHeavy = false) {
+    if (!this.enabled) return;
+    this.init();
+    const duration = isHeavy ? 0.24 : 0.15;
+    const bufferSize = this.ctx.sampleRate * duration;
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.26));
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(isHeavy ? 850 : 1400, this.ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(110, this.ctx.currentTime + duration);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(isHeavy ? 0.35 : 0.24, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start();
+  },
+  playHit(isHeadshot = false) {
+    this.playTone(isHeadshot ? 1200 : 620, 'triangle', 0.08, 0.22, isHeadshot ? 1600 : 280);
+  },
+  playClick() { this.playTone(620, 'sine', 0.05, 0.08); },
+  playReload() {
+    this.playTone(320, 'square', 0.07, 0.08, 480);
+    setTimeout(() => this.playTone(540, 'square', 0.09, 0.09, 680), 220);
+  },
+  playLootBeep() { this.playTone(880, 'sine', 0.09, 0.1, 1180); },
+  playCash() {
+    this.playTone(987, 'sine', 0.09, 0.12);
+    setTimeout(() => this.playTone(1318, 'sine', 0.16, 0.12), 85);
+  },
+  playHeal() { this.playTone(440, 'sine', 0.25, 0.14, 720); },
+  playExtractTick() { this.playTone(760, 'sine', 0.1, 0.12); }
+};
+
+function toggleAudio() {
+  SFX.enabled = !SFX.enabled;
+  document.getElementById('btn-audio-toggle').textContent = SFX.enabled ? '🔊 音效：開' : '🔇 音效：關';
+  if (SFX.enabled) SFX.playClick();
+}
+
+const ITEM_DB = {
+  pm9: { id: 'pm9', name: 'PM-9 制式手槍', type: 'weapon', rarity: 'common', icon: '🔫', price: 3200, dmg: 22, fireRate: 260, magSize: 12, spread: 0.025, auto: false, desc: '輕便可靠的自衛手槍' },
+  mp5: { id: 'mp5', name: 'MP5K 戰術衝鋒槍', type: 'weapon', rarity: 'uncommon', icon: '📠', price: 11500, dmg: 24, fireRate: 105, magSize: 30, spread: 0.032, auto: true, desc: '高射速近戰突擊衝鋒槍' },
+  ak74: { id: 'ak74', name: 'AK-74M 突擊步槍', type: 'weapon', rarity: 'rare', icon: '🪖', price: 24000, dmg: 38, fireRate: 135, magSize: 30, spread: 0.02, auto: true, desc: '中遠距離火力壓制利器' },
+  m4a1: { id: 'm4a1', name: 'M4A1 精準卡賓槍', type: 'weapon', rarity: 'epic', icon: '🎯', price: 42000, dmg: 44, fireRate: 120, magSize: 30, spread: 0.012, auto: true, desc: '極致穩定度與高穿甲傷害' },
+  asval: { id: 'asval', name: 'AS-VAL 特種消音步槍', type: 'weapon', rarity: 'legendary', icon: '⚡', price: 78000, dmg: 58, fireRate: 100, magSize: 20, spread: 0.008, auto: true, desc: '9x39mm 亞音速穿甲彈，無人能擋' },
+  armor_light: { id: 'armor_light', name: '2級 輕型防彈背心', type: 'armor', rarity: 'common', icon: '🦺', price: 4500, armor: 0.22, bonusHp: 20, desc: '提供 22% 傷害減免與 +20 生命' },
+  armor_tac: { id: 'armor_tac', name: '4級 戰術複合護甲', type: 'armor', rarity: 'rare', icon: '🛡️', price: 18500, armor: 0.42, bonusHp: 45, desc: '軍規陶瓷插板，減免 42% 傷害' },
+  armor_heavy: { id: 'armor_heavy', name: '6級 重型泰坦防彈甲', type: 'armor', rarity: 'epic', icon: '🦾', price: 45000, armor: 0.60, bonusHp: 80, desc: '頂級重裝防護，大幅提升生存率' },
+  bp_small: { id: 'bp_small', name: '小型突擊背包', type: 'backpack', rarity: 'common', icon: '🎒', price: 3000, capacity: 8, desc: '將隨身攜帶容量擴充至 8 格' },
+  bp_tac: { id: 'bp_tac', name: '野戰大號戰術背包', type: 'backpack', rarity: 'rare', icon: '🧳', price: 14000, capacity: 12, desc: '將隨身攜帶容量擴充至 12 格' },
+  bp_raid: { id: 'bp_raid', name: '大型遠征物資背囊', type: 'backpack', rarity: 'epic', icon: '💼', price: 32000, capacity: 16, desc: '將隨身攜帶容量擴充至 16 格' },
+  medkit: { id: 'medkit', name: '戰術急救包', type: 'consumable', rarity: 'uncommon', icon: '🩹', price: 2200, heal: 65, desc: '使用後立即恢復 65 點生命值' },
+  painkiller: { id: 'painkiller', name: '軍用腎上腺素', type: 'consumable', rarity: 'rare', icon: '💉', price: 3600, staminaBoost: true, desc: '瞬間回滿體力並加速移動 12 秒' },
+  ammo_box: { id: 'ammo_box', name: '軍用步槍彈藥箱', type: 'consumable', rarity: 'common', icon: '🧨', price: 1500, ammo: 60, desc: '為武器補充 60 發備用彈藥' },
+  bolts: { id: 'bolts', name: '精密工業螺絲組', type: 'valuable', rarity: 'common', icon: '🔩', price: 1800, desc: '基地維修常用的基礎工業零件' },
+  watch: { id: 'watch', name: '復古機械軍錶', type: 'valuable', rarity: 'uncommon', icon: '⌚', price: 6500, desc: '黑市收藏家喜愛的精密機械錶' },
+  gpu: { id: 'gpu', name: '軍規加密顯示卡', type: 'valuable', rarity: 'rare', icon: '📟', price: 19500, desc: '高算力硬體模組，價值不菲' },
+  intel: { id: 'intel', name: '零號行動機密文件夾', type: 'valuable', rarity: 'epic', icon: '📁', price: 38000, desc: '記載實驗室核心機密的最高機密檔案' },
+  ledx: { id: 'ledx', name: 'LEDX 皮膚透照儀', type: 'valuable', rarity: 'legendary', icon: '🔬', price: 68000, desc: '極度稀有的尖端醫療設備' },
+  gold_lion: { id: 'gold_lion', name: '純金獅像工藝品', type: 'valuable', rarity: 'legendary', icon: '🦁', price: 85000, desc: '沉甸甸的純金雕像，成功帶出即可暴富！' }
+};
+
+let playerState = {
+  money: 45000,
+  xp: 0,
+  level: 1,
+  selectedMap: 'industrial',
+  shopFilter: 'all',
+  equipped: {
+    weapon: { ...ITEM_DB.pm9 },
+    armor: { ...ITEM_DB.armor_light },
+    backpack: { ...ITEM_DB.bp_small }
+  },
+  stash: [
+    { ...ITEM_DB.mp5 },
+    { ...ITEM_DB.medkit },
+    { ...ITEM_DB.medkit },
+    { ...ITEM_DB.ammo_box },
+    { ...ITEM_DB.watch }
+  ],
+  backpack: [
+    { ...ITEM_DB.medkit },
+    { ...ITEM_DB.painkiller },
+    { ...ITEM_DB.ammo_box }
+  ]
+};
+
+window.exportCloudSaveData = function() {
+  return {
+    money: playerState.money,
+    xp: playerState.xp,
+    level: playerState.level,
+    equipped: playerState.equipped,
+    stash: playerState.stash,
+    backpack: playerState.backpack
+  };
+};
+
+window.applyCloudSaveData = function(data) {
+  if (!data) return;
+  if (typeof data.money === 'number') playerState.money = data.money;
+  if (typeof data.xp === 'number') playerState.xp = data.xp;
+  if (typeof data.level === 'number') playerState.level = data.level;
+  if (data.equipped) playerState.equipped = data.equipped;
+  if (Array.isArray(data.stash)) playerState.stash = data.stash;
+  if (Array.isArray(data.backpack)) playerState.backpack = data.backpack;
+  if (document.getElementById('screen-hideout') && !document.getElementById('screen-hideout').classList.contains('hidden')) {
+    renderHideout(false);
+  }
+};
+
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const colors = {
+    info: 'border-sky-500/60 bg-[#0f172a]/95 text-sky-200',
+    success: 'border-emerald-500/60 bg-[#064e3b]/95 text-emerald-200',
+    warn: 'border-amber-500/60 bg-[#451a03]/95 text-amber-200',
+    error: 'border-rose-500/60 bg-[#4c0519]/95 text-rose-200'
+  };
+  const el = document.createElement('div');
+  el.className = `border ${colors[type] || colors.info} px-3.5 py-2 rounded-lg text-xs font-bold shadow-xl transition-all duration-300`;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2600);
+}
+
+function getBackpackCapacity() {
+  return playerState.equipped.backpack ? playerState.equipped.backpack.capacity : 6;
+}
+
+function getPlayerMaxHp() {
+  return 100 + (playerState.equipped.armor ? (playerState.equipped.armor.bonusHp || 0) : 0);
+}
+
+function getPlayerArmorReduction() {
+  return playerState.equipped.armor ? (playerState.equipped.armor.armor || 0) : 0;
+}
+
+function getEquippedWeapon() {
+  return playerState.equipped.weapon || { id: 'knife', name: '戰術格鬥刀', icon: '🗡️', dmg: 18, fireRate: 400, magSize: 1, spread: 0.01, auto: false, price: 0 };
+}
+
+function renderHideout(triggerSave = true) {
+  document.getElementById('ui-money').textContent = `₽ ${playerState.money.toLocaleString()}`;
+  document.getElementById('ui-level').textContent = `LV.${playerState.level}`;
+  document.getElementById('stat-hp').textContent = getPlayerMaxHp();
+  document.getElementById('stat-armor').textContent = `${Math.round(getPlayerArmorReduction() * 100)}%`;
+  document.getElementById('stat-dmg').textContent = getEquippedWeapon().dmg;
+  document.getElementById('stat-cap').textContent = `${getBackpackCapacity()} 格`;
+
+  let totalVal = 0;
+  ['weapon', 'armor', 'backpack'].forEach(slot => {
+    const item = playerState.equipped[slot];
+    const el = document.getElementById(`slot-${slot}`);
+    if (item) {
+      totalVal += item.price;
+      el.innerHTML = `<div class="text-2xl mb-0.5">${item.icon}</div><div class="text-[11px] font-bold text-stone-100 leading-tight">${item.name}</div>`;
+    } else {
+      el.innerHTML = `<div class="text-xl text-stone-600 my-1">＋</div><div class="text-[10px] text-stone-500">空槽位</div>`;
+    }
+  });
+  playerState.backpack.forEach(it => totalVal += it.price);
+  document.getElementById('ui-loadout-value').textContent = `裝備總值: ₽ ${totalVal.toLocaleString()}`;
+
+  const bpCap = getBackpackCapacity();
+  document.getElementById('ui-backpack-count').textContent = `${playerState.backpack.length} / ${bpCap}`;
+  const bpGrid = document.getElementById('grid-backpack');
+  bpGrid.innerHTML = '';
+  for (let i = 0; i < bpCap; i++) {
+    const item = playerState.backpack[i];
+    if (item) {
+      bpGrid.appendChild(createItemCard(item, () => moveBackpackToStash(i), '點擊放回倉庫'));
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'border border-dashed border-[#242e29] rounded-lg h-20 flex items-center justify-center text-[10px] text-stone-600';
+      empty.textContent = '空';
+      bpGrid.appendChild(empty);
+    }
+  }
+
+  document.getElementById('ui-stash-count').textContent = `${playerState.stash.length} / 24 格`;
+  const stashGrid = document.getElementById('grid-stash');
+  stashGrid.innerHTML = '';
+  playerState.stash.forEach((item, idx) => {
+    const card = createItemCard(item, () => handleStashItemClick(idx), '點擊裝備/攜帶 | 右鍵出售');
+    card.oncontextmenu = (e) => { e.preventDefault(); sellStashItem(idx); };
+    stashGrid.appendChild(card);
+  });
+
+  renderShop();
+
+  if (window.syncMyPresence) {
+    window.syncMyPresence(window.getCurrentPresencePayload());
+  }
+  if (triggerSave && window.saveCloudProfile) {
+    window.saveCloudProfile();
+  }
+}
+
+function createItemCard(item, onClick, hintText = '') {
+  const div = document.createElement('div');
+  div.className = `rarity-${item.rarity} border rounded-lg p-2 flex flex-col items-center justify-between text-center cursor-pointer hover:brightness-110 transition relative h-20`;
+  div.title = `${item.name}\n${item.desc || ''}\n估值: ₽ ${item.price.toLocaleString()}\n${hintText}`;
+  div.onclick = onClick;
+  div.innerHTML = `
+    <div class="text-xl leading-none">${item.icon}</div>
+    <div class="text-[10px] font-bold text-stone-100 line-clamp-1 w-full">${item.name}</div>
+    <div class="text-[9px] font-mono-tech text-amber-300/90">₽${(item.price / 1000).toFixed(1)}k</div>
+  `;
+  return div;
+}
+
+function handleStashItemClick(idx) {
+  const item = playerState.stash[idx];
+  if (!item) return;
+  SFX.playClick();
+  if (['weapon', 'armor', 'backpack'].includes(item.type)) {
+    const prev = playerState.equipped[item.type];
+    if (item.type === 'backpack' && prev && playerState.backpack.length > item.capacity) {
+      showToast('請先清空隨身背包內多餘物品再更換小背包！', 'warn');
+      return;
+    }
+    playerState.equipped[item.type] = item;
+    playerState.stash.splice(idx, 1);
+    if (prev) playerState.stash.push(prev);
+    showToast(`已裝備 ${item.name}`, 'success');
+  } else {
+    if (playerState.backpack.length >= getBackpackCapacity()) {
+      showToast('隨身背包已滿！', 'warn');
+      return;
+    }
+    playerState.backpack.push(item);
+    playerState.stash.splice(idx, 1);
+  }
+  renderHideout();
+}
+
+function unequipSlot(slot) {
+  const item = playerState.equipped[slot];
+  if (!item) return;
+  if (slot === 'backpack' && playerState.backpack.length > 6) {
+    showToast('卸下背包後容量將降至 6 格，請先取出多餘物品！', 'warn');
+    return;
+  }
+  if (playerState.stash.length >= 24) {
+    showToast('基地倉庫已滿！', 'warn');
+    return;
+  }
+  SFX.playClick();
+  playerState.stash.push(item);
+  playerState.equipped[slot] = null;
+  renderHideout();
+}
+
+function moveBackpackToStash(idx) {
+  if (playerState.stash.length >= 24) {
+    showToast('基地倉庫已滿！', 'warn');
+    return;
+  }
+  SFX.playClick();
+  const [item] = playerState.backpack.splice(idx, 1);
+  if (item) playerState.stash.push(item);
+  renderHideout();
+}
+
+function sellStashItem(idx) {
+  const [item] = playerState.stash.splice(idx, 1);
+  if (!item) return;
+  const sellPrice = Math.round(item.price * 0.75);
+  playerState.money += sellPrice;
+  SFX.playCash();
+  showToast(`出售 ${item.name} 獲得 ₽ ${sellPrice.toLocaleString()}`, 'success');
+  renderHideout();
+}
+
+function sellAllValuables() {
+  let earned = 0;
+  let count = 0;
+  playerState.stash = playerState.stash.filter(item => {
+    if (item.type === 'valuable') {
+      earned += Math.round(item.price * 0.85);
+      count++;
+      return false;
+    }
+    return true;
+  });
+  if (count === 0) {
+    showToast('倉庫內沒有可一鍵出售的純戰利品', 'info');
+    return;
+  }
+  playerState.money += earned;
+  SFX.playCash();
+  showToast(`成功變賣 ${count} 件戰利品，獲得 ₽ ${earned.toLocaleString()}！`, 'success');
+  renderHideout();
+}
+
+function setShopFilter(filter) {
+  playerState.shopFilter = filter;
+  SFX.playClick();
+  ['all', 'weapon', 'armor', 'consumable'].forEach(t => {
+    const btn = document.getElementById(`shop-tab-${t}`);
+    btn.className = t === filter
+      ? 'px-2.5 py-1 rounded text-xs font-bold bg-amber-500 text-stone-950'
+      : 'px-2.5 py-1 rounded text-xs font-bold bg-[#18201c] text-stone-300 hover:bg-[#222d28]';
+  });
+  renderShop();
+}
+
+function renderShop() {
+  const shopGrid = document.getElementById('grid-shop');
+  shopGrid.innerHTML = '';
+  const shopKeys = ['pm9', 'mp5', 'ak74', 'm4a1', 'asval', 'armor_light', 'armor_tac', 'armor_heavy', 'bp_small', 'bp_tac', 'bp_raid', 'medkit', 'painkiller', 'ammo_box'];
+  shopKeys.forEach(k => {
+    const item = ITEM_DB[k];
+    if (playerState.shopFilter === 'weapon' && item.type !== 'weapon') return;
+    if (playerState.shopFilter === 'armor' && !['armor', 'backpack'].includes(item.type)) return;
+    if (playerState.shopFilter === 'consumable' && item.type !== 'consumable') return;
+
+    const row = document.createElement('div');
+    row.className = `rarity-${item.rarity} border rounded-lg p-2.5 flex items-center justify-between gap-2.5`;
+    row.innerHTML = `
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="text-2xl shrink-0">${item.icon}</div>
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-stone-100 truncate">${item.name}</div>
+          <div class="text-[10px] text-stone-300 truncate">${item.desc}</div>
+        </div>
+      </div>
+      <button onclick="buyItem('${k}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-mono-tech font-bold text-xs transition">
+        ₽${item.price.toLocaleString()}
+      </button>
+    `;
+    shopGrid.appendChild(row);
+  });
+}
+
+function buyItem(key) {
+  const item = ITEM_DB[key];
+  if (!item) return;
+  if (playerState.money < item.price) {
+    showToast('盧布資金不足！請先出擊搜刮或變賣倉庫物品', 'error');
+    return;
+  }
+  if (playerState.stash.length >= 24) {
+    showToast('基地倉庫已滿，無法購買！', 'warn');
+    return;
+  }
+  playerState.money -= item.price;
+  playerState.stash.push({ ...item });
+  SFX.playCash();
+  showToast(`已購買 ${item.name} 並存入基地倉庫`, 'success');
+  renderHideout();
+}
+
+function claimEmergencyKit() {
+  if (playerState.money > 5000 || playerState.stash.length > 2) {
+    showToast('只有資金低於 ₽5,000 且倉庫空虛時才可領取低保物資', 'info');
+    return;
+  }
+  playerState.money += 8000;
+  playerState.stash.push({ ...ITEM_DB.pm9 }, { ...ITEM_DB.medkit }, { ...ITEM_DB.ammo_box });
+  SFX.playCash();
+  showToast('已領取特戰指揮部緊急補給包！', 'success');
+  renderHideout();
+}
+
+function selectMap(mapId) {
+  playerState.selectedMap = mapId;
+  SFX.playClick();
+  const indBtn = document.getElementById('map-btn-industrial');
+  const labBtn = document.getElementById('map-btn-lab');
+  if (mapId === 'industrial') {
+    indBtn.className = 'p-2 rounded-lg border border-emerald-500 bg-emerald-500/15 text-left transition';
+    labBtn.className = 'p-2 rounded-lg border border-[#2b3631] bg-[#151b18] hover:border-amber-500/50 text-left transition';
+  } else {
+    labBtn.className = 'p-2 rounded-lg border border-amber-500 bg-amber-500/15 text-left transition';
+    indBtn.className = 'p-2 rounded-lg border border-[#2b3631] bg-[#151b18] hover:border-emerald-500/50 text-left transition';
+  }
+}
+
+/* ==================== 好友與小隊管理介面 ==================== */
+function openSocialModal() {
+  SFX.playClick();
+  document.getElementById('social-modal').classList.remove('hidden');
+  renderSocialUI();
+}
+
+function closeSocialModal() {
+  SFX.playClick();
+  document.getElementById('social-modal').classList.add('hidden');
+}
+
+function copyMyOperatorId() {
+  const myId = window.MP ? window.MP.userId : '---';
+  const tempInput = document.createElement('input');
+  tempInput.value = myId;
+  document.body.appendChild(tempInput);
+  tempInput.select();
+  document.execCommand('copy');
+  document.body.removeChild(tempInput);
+  SFX.playClick();
+  showToast(`已複製幹員 ID：${myId}`, 'success');
+}
+
+function sendFriendRequestUI() {
+  const input = document.getElementById('input-friend-id');
+  const targetId = input.value.trim();
+  if (!targetId) {
+    showToast('請輸入好友的完整幹員識別碼！', 'warn');
+    return;
+  }
+  SFX.playClick();
+  if (window.addFriendCloud) window.addFriendCloud(targetId);
+  input.value = '';
+}
+
+function isSquadMember(uid) {
+  if (!uid || !window.MP) return false;
+  return (window.MP.squadMembers || []).includes(uid);
+}
+
+function leaveCurrentSquad() {
+  if (!window.MP) return;
+  SFX.playClick();
+  window.MP.squadMembers = [window.MP.userId];
+  if (window.sendCombatEvent) {
+    window.sendCombatEvent({ type: 'squad_leave', uid: window.MP.userId });
+  }
+  renderSocialUI();
+  showToast('已離開當前戰術小隊', 'info');
+}
+
+function joinFriendInRaid(friendUid, mapId) {
+  closeSocialModal();
+  if (mapId) selectMap(mapId);
+  showToast(`正在跟隨隊友 ${friendUid} 部署至戰區...`, 'info');
+  setTimeout(() => deployRaid(), 350);
+}
+
+window.renderSocialUI = function() {
+  if (!window.MP) return;
+  const myId = window.MP.userId;
+  const squad = window.MP.squadMembers || [myId];
+  const friends = window.MP.friends || [];
+  const reqs = window.MP.incomingRequests || [];
+  const onlineMap = window.MP.onlinePlayers || {};
+
+  const badgeEl = document.getElementById('ui-squad-badge');
+  if (badgeEl) badgeEl.textContent = `${squad.length}/4`;
+
+  const reqDot = document.getElementById('ui-friend-req-dot');
+  if (reqDot) {
+    if (reqs.length > 0) reqDot.classList.remove('hidden');
+    else reqDot.classList.add('hidden');
+  }
+
+  const deployNote = document.getElementById('ui-squad-deploy-note');
+  if (deployNote) {
+    deployNote.textContent = squad.length > 1 ? `🛡️ ${squad.length}人戰術小隊就緒` : '單人滲透 / 多人同區';
+  }
+
+  const sqCountEl = document.getElementById('social-squad-count');
+  if (sqCountEl) sqCountEl.textContent = squad.length;
+  const leaveBtn = document.getElementById('btn-leave-squad');
+  if (leaveBtn) {
+    if (squad.length > 1) leaveBtn.classList.remove('hidden');
+    else leaveBtn.classList.add('hidden');
+  }
+  const sqListEl = document.getElementById('social-squad-list');
+  if (sqListEl) {
+    sqListEl.innerHTML = '';
+    squad.forEach((uid, idx) => {
+      const isMe = uid === myId;
+      const pInfo = isMe ? window.getCurrentPresencePayload() : onlineMap[uid];
+      const statusText = isMe
+        ? (raidState.active ? '🟢 戰區行動中' : '🟡 基地大廳整備')
+        : (pInfo ? (pInfo.inRaid ? `🟢 戰區行動中 (${pInfo.mapId === 'lab' ? '實驗室' : '工業園'})` : '🟡 基地大廳') : '⚫ 離線');
+      const card = document.createElement('div');
+      card.className = 'bg-[#131916] border border-sky-500/30 rounded-lg p-2 flex items-center justify-between gap-2';
+      card.innerHTML = `
+        <div class="min-w-0">
+          <div class="text-[11px] font-mono-tech font-bold text-stone-100 truncate">${idx === 0 ? '👑 ' : '🛡️ '}${uid} ${isMe ? '(我)' : ''}</div>
+          <div class="text-[10px] text-stone-400">${statusText}</div>
+        </div>
+      `;
+      sqListEl.appendChild(card);
+    });
+  }
+
+  const reqBox = document.getElementById('social-requests-box');
+  const reqList = document.getElementById('social-requests-list');
+  if (reqBox && reqList) {
+    if (reqs.length === 0) {
+      reqBox.classList.add('hidden');
+    } else {
+      reqBox.classList.remove('hidden');
+      reqList.innerHTML = '';
+      reqs.forEach(r => {
+        const row = document.createElement('div');
+        row.className = 'bg-[#121614] border border-amber-500/30 rounded-lg p-2 flex items-center justify-between gap-2';
+        if (r.kind === 'friend_req') {
+          row.innerHTML = `
+            <div class="text-[11px] text-stone-200"><strong class="font-mono-tech text-amber-300">${r.fromUid}</strong> 請求加你為戰術好友</div>
+            <div class="flex gap-1.5 shrink-0">
+              <button onclick="acceptFriendCloud('${r.docId}', '${r.fromUid}')" class="px-2.5 py-1 rounded bg-emerald-500 text-stone-950 font-bold text-[10px]">接受</button>
+              <button onclick="declineSocialReqCloud('${r.docId}')" class="px-2 py-1 rounded bg-stone-700 text-stone-200 text-[10px]">拒絕</button>
+            </div>
+          `;
+        } else if (r.kind === 'squad_invite') {
+          const mapTitle = r.mapId === 'lab' ? '零號地下實驗室' : '廢棄工業園區';
+          row.innerHTML = `
+            <div class="text-[11px] text-stone-200"><strong class="font-mono-tech text-sky-300">${r.fromUid}</strong> 邀請你加入小隊 (${mapTitle})</div>
+            <div class="flex gap-1.5 shrink-0">
+              <button id="btn-acc-sq-${r.docId}" class="px-2.5 py-1 rounded bg-sky-500 text-stone-950 font-bold text-[10px]">加入小隊</button>
+              <button onclick="declineSocialReqCloud('${r.docId}')" class="px-2 py-1 rounded bg-stone-700 text-stone-200 text-[10px]">忽略</button>
+            </div>
+          `;
+          setTimeout(() => {
+            const btn = document.getElementById(`btn-acc-sq-${r.docId}`);
+            if (btn) btn.onclick = () => acceptSquadInviteCloud(r);
+          }, 0);
+        }
+        reqList.appendChild(row);
+      });
+    }
+  }
+
+  const fCountEl = document.getElementById('social-friend-count');
+  if (fCountEl) fCountEl.textContent = friends.length;
+  const fListEl = document.getElementById('social-friends-list');
+  if (fListEl) {
+    fListEl.innerHTML = '';
+    if (friends.length === 0) {
+      fListEl.innerHTML = `<div class="text-center py-6 text-xs text-stone-500 border border-dashed border-[#222b27] rounded-lg">尚無戰術好友，請在上方輸入好友的幹員 ID 發送申請！</div>`;
+    } else {
+      friends.forEach(fUid => {
+        const pInfo = onlineMap[fUid];
+        const isOnline = !!pInfo;
+        const inSquad = squad.includes(fUid);
+        const statusBadge = !isOnline
+          ? `<span class="text-[10px] text-stone-500">⚫ 離線</span>`
+          : (pInfo.inRaid
+            ? `<span class="text-[10px] text-emerald-400">🟢 戰區行動中 (${pInfo.mapId === 'lab' ? '實驗室' : '工業園'})</span>`
+            : `<span class="text-[10px] text-amber-300">🟡 基地大廳</span>`);
+
+        const row = document.createElement('div');
+        row.className = 'bg-[#0c0f0e] border border-[#1f2723] rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2';
+        row.innerHTML = `
+          <div class="min-w-0">
+            <div class="text-xs font-mono-tech font-bold text-stone-100 truncate">${fUid}</div>
+            <div>${statusBadge}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${isOnline && !inSquad && squad.length < 4 ? `<button onclick="sendSquadInviteCloud('${fUid}', '${playerState.selectedMap}')" class="px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[10px] font-bold">邀請組隊</button>` : ''}
+            ${isOnline && pInfo.inRaid && !raidState.active ? `<button onclick="joinFriendInRaid('${fUid}', '${pInfo.mapId}')" class="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[10px] font-black">跟隨戰區</button>` : ''}
+            ${inSquad ? `<span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">已在小隊</span>` : ''}
+            <button onclick="removeFriendCloud('${fUid}')" class="px-2 py-1 rounded bg-stone-800 hover:bg-rose-900/60 text-stone-400 hover:text-rose-300 text-[10px]">刪除</button>
+          </div>
+        `;
+        fListEl.appendChild(row);
+      });
+    }
+  }
+};
+
+/* ==================== 寫實特戰人形模型工廠 (告別方塊人) ==================== */
+function createTacticalOperatorMesh(options = {}) {
+  const {
+    armorColor = 0x2d4a36,
+    clothColor = 0x1e2621,
+    visorColor = 0x38bdf8,
+    accentColor = 0x10b981,
+    isHeavy = false,
+    hasNameplate = false,
+    nameText = '',
+    isAlly = false
+  } = options;
+
+  const root = new THREE.Group();
+  const s = isHeavy ? 1.15 : 1.0;
+
+  const clothMat = new THREE.MeshStandardMaterial({ color: clothColor, roughness: 0.78, metalness: 0.12 });
+  const armorMat = new THREE.MeshStandardMaterial({ color: armorColor, roughness: 0.45, metalness: 0.35 });
+  const darkGearMat = new THREE.MeshStandardMaterial({ color: 0x111513, roughness: 0.55, metalness: 0.4 });
+  const visorMat = new THREE.MeshStandardMaterial({
+    color: visorColor,
+    emissive: visorColor,
+    emissiveIntensity: 0.7,
+    roughness: 0.15,
+    metalness: 0.85
+  });
+
+  // 骨盆與戰術腰帶
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.19 * s, 0.17 * s, 0.22 * s, 14), clothMat);
+  pelvis.position.y = 0.92 * s;
+  pelvis.castShadow = true;
+  root.add(pelvis);
+
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.205 * s, 0.205 * s, 0.08 * s, 14), darkGearMat);
+  belt.position.y = 0.99 * s;
+  root.add(belt);
+
+  // 軀幹與戰術防彈背心
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * s, 0.195 * s, 0.52 * s, 16), clothMat);
+  torso.position.y = 1.26 * s;
+  torso.castShadow = true;
+  root.add(torso);
+
+  const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.255 * s, 0.225 * s, 0.44 * s, 14), armorMat);
+  vest.position.y = 1.27 * s;
+  vest.scale.set(1.05, 1, 0.86);
+  vest.castShadow = true;
+  root.add(vest);
+
+  // 胸掛戰術彈匣袋
+  for (let i = -1; i <= 1; i++) {
+    const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, 0.16 * s, 0.06 * s), darkGearMat);
+    pouch.position.set(i * 0.1 * s, 1.21 * s, 0.21 * s);
+    root.add(pouch);
+  }
+
+  // 戰術背包
+  const backpack = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.19 * s, 0.42 * s, 12), darkGearMat);
+  backpack.position.set(0, 1.28 * s, -0.22 * s);
+  backpack.scale.set(1.15, 1, 0.68);
+  backpack.castShadow = true;
+  root.add(backpack);
+
+  // 頸部與頭盔總成
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.085 * s, 0.1 * s, 0.12 * s, 12), clothMat);
+  neck.position.y = 1.55 * s;
+  root.add(neck);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 1.72 * s;
+  root.add(headGroup);
+
+  // 面罩頭部
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155 * s, 18, 16), darkGearMat);
+  head.scale.set(0.92, 1.06, 0.98);
+  head.castShadow = true;
+  headGroup.add(head);
+
+  // FAST 戰術防彈頭盔
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.175 * s, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    armorMat
+  );
+  helmet.position.y = 0.02 * s;
+  helmet.rotation.x = -0.1;
+  helmet.castShadow = true;
+  headGroup.add(helmet);
+
+  // 戰術護目鏡
+  const visor = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.162 * s, 0.162 * s, 0.075 * s, 16, 1, true, -Math.PI * 0.32, Math.PI * 0.64),
+    visorMat
+  );
+  visor.position.set(0, 0.015 * s, 0.015 * s);
+  headGroup.add(visor);
+
+  // 抗噪戰術耳機
+  [-1, 1].forEach(side => {
+    const earCup = new THREE.Mesh(new THREE.CylinderGeometry(0.055 * s, 0.055 * s, 0.045 * s, 12), darkGearMat);
+    earCup.rotation.z = Math.PI / 2;
+    earCup.position.set(side * 0.175 * s, -0.01 * s, -0.01 * s);
+    headGroup.add(earCup);
+  });
+
+  // 雙腿與戰術護膝/軍靴
+  const legLeft = new THREE.Group();
+  legLeft.position.set(-0.11 * s, 0.86 * s, 0);
+  const legRight = new THREE.Group();
+  legRight.position.set(0.11 * s, 0.86 * s, 0);
+
+  [legLeft, legRight].forEach(leg => {
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.088 * s, 0.074 * s, 0.42 * s, 12), clothMat);
+    thigh.position.y = -0.21 * s;
+    thigh.castShadow = true;
+    leg.add(thigh);
+
+    const kneePad = new THREE.Mesh(new THREE.SphereGeometry(0.078 * s, 10, 10), armorMat);
+    kneePad.position.set(0, -0.42 * s, 0.025 * s);
+    leg.add(kneePad);
+
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.072 * s, 0.062 * s, 0.36 * s, 12), clothMat);
+    shin.position.y = -0.60 * s;
+    shin.castShadow = true;
+    leg.add(shin);
+
+    const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.068 * s, 0.082 * s, 0.12 * s, 12), darkGearMat);
+    boot.position.set(0, -0.80 * s, 0.03 * s);
+    boot.scale.set(0.95, 1, 1.45);
+    leg.add(boot);
+
+    root.add(leg);
+  });
+
+  // 雙臂與肩甲
+  const armLeft = new THREE.Group();
+  armLeft.position.set(-0.29 * s, 1.45 * s, 0);
+  const armRight = new THREE.Group();
+  armRight.position.set(0.29 * s, 1.45 * s, 0);
+
+  [armLeft, armRight].forEach((arm, idx) => {
+    const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.095 * s, 12, 12), armorMat);
+    arm.add(shoulder);
+
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.072 * s, 0.062 * s, 0.30 * s, 10), clothMat);
+    upperArm.position.y = -0.16 * s;
+    arm.add(upperArm);
+
+    const foreArm = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * s, 0.052 * s, 0.28 * s, 10), darkGearMat);
+    foreArm.position.set(idx === 0 ? 0.05 * s : -0.05 * s, -0.34 * s, 0.14 * s);
+    foreArm.rotation.x = -0.85;
+    arm.add(foreArm);
+
+    root.add(arm);
+  });
+
+  // 精緻立體步槍模型
+  const rifleGroup = new THREE.Group();
+  rifleGroup.position.set(0.16 * s, 1.18 * s, 0.34 * s);
+  const gunMat = new THREE.MeshStandardMaterial({ color: 0x181c1a, roughness: 0.3, metalness: 0.85 });
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022 * s, 0.024 * s, 0.68 * s, 12), gunMat);
+  barrel.rotation.x = Math.PI / 2;
+  rifleGroup.add(barrel);
+
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.065 * s, 0.11 * s, 0.32 * s), gunMat);
+  receiver.position.set(0, -0.01 * s, -0.06 * s);
+  rifleGroup.add(receiver);
+
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05 * s, 0.18 * s, 0.07 * s), darkGearMat);
+  mag.position.set(0, -0.12 * s, 0.02 * s);
+  mag.rotation.x = 0.22;
+  rifleGroup.add(mag);
+
+  const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * s, 0.026 * s, 0.12 * s, 12), gunMat);
+  scope.rotation.x = Math.PI / 2;
+  scope.position.set(0, 0.075 * s, -0.05 * s);
+  rifleGroup.add(scope);
+
+  root.add(rifleGroup);
+
+  // 頭頂識別光環與名牌
+  let sprite = null;
+  if (hasNameplate) {
+    const ringGeo = new THREE.RingGeometry(0.36 * s, 0.44 * s, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: isAlly ? 0x10b981 : accentColor,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.75
+    });
+    const groundRing = new THREE.Mesh(ringGeo, ringMat);
+    groundRing.rotation.x = -Math.PI / 2;
+    groundRing.position.y = 0.04;
+    root.add(groundRing);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = isAlly ? 'rgba(6, 78, 59, 0.85)' : 'rgba(15, 23, 42, 0.85)';
+    ctx.fillRect(10, 8, 300, 48);
+    ctx.strokeStyle = isAlly ? '#34d399' : '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(10, 8, 300, 48);
+    ctx.fillStyle = isAlly ? '#6ee7b7' : '#e0f2fe';
+    ctx.font = 'bold 21px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(nameText, 160, 39);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    const spMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+    sprite = new THREE.Sprite(spMat);
+    sprite.position.y = 2.18 * s;
+    sprite.scale.set(1.75, 0.35, 1);
+    root.add(sprite);
+  }
+
+  root.userData.animParts = { legLeft, legRight, headGroup, rifleGroup, walkPhase: Math.random() * 6.28 };
+  return { group: root, sprite };
+}
+
+function animateHumanWalk(meshGroup, speed, dt) {
+  if (!meshGroup || !meshGroup.userData || !meshGroup.userData.animParts) return;
+  const parts = meshGroup.userData.animParts;
+  if (speed > 0.2) {
+    parts.walkPhase += dt * speed * 2.4;
+    const swing = Math.sin(parts.walkPhase) * 0.55;
+    parts.legLeft.rotation.x = swing;
+    parts.legRight.rotation.x = -swing;
+    parts.rifleGroup.position.y = 1.18 + Math.abs(Math.cos(parts.walkPhase)) * 0.025;
+  } else {
+    parts.legLeft.rotation.x *= 0.82;
+    parts.legRight.rotation.x *= 0.82;
+  }
+}
+
+/* ==================== Three.js 3D 戰術引擎 ==================== */
+let scene, camera, renderer, clock;
+let playerBodyMesh = null;
+let fpWeaponGroup = null;
+let muzzleLight = null;
+let muzzleFlashMesh = null;
+let fpBobPhase = 0;
+
+let obstacles = [];
+let obstacleMeshes = [];
+let lootBoxes = [];
+let enemies = [];
+let remotePlayerMeshes = {};
+let tracers = [];
+let particles = [];
+let extractZones = [];
+
+const WORLD_HALF = 55;
+const PLAYER_HEIGHT = 1.7;
+const PLAYER_RADIUS = 0.45;
+
+let raidState = {
+  active: false,
+  mapId: 'industrial',
+  timeLeft: 480,
+  kills: 0,
+  xpEarned: 0,
+  cameraMode: 'FPP',
+  isADS: false,
+  pointerLocked: false,
+  yaw: 0,
+  pitch: 0,
+  pos: new THREE.Vector3(0, 0, 42),
+  velY: 0,
+  onGround: true,
+  hp: 100,
+  maxHp: 100,
+  stamina: 100,
+  adrenalineTimer: 0,
+  magAmmo: 12,
+  reserveAmmo: 60,
+  reloading: false,
+  lastShotTime: 0,
+  recoilPitch: 0,
+  extractProgress: 0,
+  activeLootBox: null,
+  isBackpackModalOpen: false,
+  keys: {},
+  mouseDown: false
+};
+
+window.getCurrentPresencePayload = function() {
+  return {
+    inRaid: raidState.active,
+    mapId: raidState.active ? raidState.mapId : playerState.selectedMap,
+    x: Number(raidState.pos.x.toFixed(2)),
+    y: Number(raidState.pos.y.toFixed(2)),
+    z: Number(raidState.pos.z.toFixed(2)),
+    yaw: Number(raidState.yaw.toFixed(2)),
+    hp: Math.round(raidState.hp),
+    maxHp: Math.round(raidState.maxHp),
+    weaponName: getEquippedWeapon().name
+  };
+};
+
+function initThreeEngine() {
+  const container = document.getElementById('canvas-container');
+  scene = new THREE.Scene();
+  clock = new THREE.Clock();
+
+  camera = new THREE.PerspectiveCamera(72, container.clientWidth / container.clientHeight, 0.1, 220);
+  camera.rotation.order = 'YXZ';
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(container.clientWidth, container.clientHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.insertBefore(renderer.domElement, container.firstChild);
+
+  buildFirstPersonWeapon();
+  buildThirdPersonPlayerMesh();
+
+  window.addEventListener('resize', onWindowResize);
+  document.addEventListener('pointerlockchange', onPointerLockChange);
+  document.addEventListener('mousemove', onMouseMove3D);
+  document.addEventListener('mousedown', onMouseDown3D);
+  document.addEventListener('mouseup', onMouseUp3D);
+  document.addEventListener('contextmenu', (e) => { if (raidState.active) e.preventDefault(); });
+  window.addEventListener('keydown', onKeyDown3D);
+  window.addEventListener('keyup', onKeyUp3D);
+
+  requestAnimationFrame(animate3D);
+}
+
+function onWindowResize() {
+  if (!renderer || !camera) return;
+  const container = document.getElementById('canvas-container');
+  if (!container || container.clientWidth === 0) return;
+  camera.aspect = container.clientWidth / container.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(container.clientWidth, container.clientHeight);
+}
+
+function buildFirstPersonWeapon() {
+  fpWeaponGroup = new THREE.Group();
+  const gunMat = new THREE.MeshStandardMaterial({ color: 0x1a1e1c, roughness: 0.28, metalness: 0.85 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x2a322e, roughness: 0.45, metalness: 0.7 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x222925, roughness: 0.8 });
+
+  // 機匣
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.088, 0.42), gunMat);
+  receiver.position.set(0.24, -0.22, -0.45);
+  fpWeaponGroup.add(receiver);
+
+  // 戰術魚骨護木
+  const handguard = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.28, 8), railMat);
+  handguard.rotation.x = Math.PI / 2;
+  handguard.position.set(0.24, -0.205, -0.72);
+  fpWeaponGroup.add(handguard);
+
+  // 槍管與消音器
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.35, 10), gunMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0.24, -0.205, -0.92);
+  fpWeaponGroup.add(barrel);
+
+  const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.16, 12), gunMat);
+  suppressor.rotation.x = Math.PI / 2;
+  suppressor.position.set(0.24, -0.205, -1.08);
+  fpWeaponGroup.add(suppressor);
+
+  // 紅點全息瞄準鏡
+  const sightFrame = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.045, 0.085), railMat);
+  sightFrame.position.set(0.24, -0.155, -0.44);
+  fpWeaponGroup.add(sightFrame);
+
+  const sightDot = new THREE.Mesh(new THREE.SphereGeometry(0.004, 8, 8), new THREE.MeshBasicMaterial({ color: 0x10b981 }));
+  sightDot.position.set(0.24, -0.152, -0.44);
+  fpWeaponGroup.add(sightDot);
+
+  // 戰術手套雙手
+  const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), gloveMat);
+  leftHand.scale.set(0.9, 0.8, 1.3);
+  leftHand.position.set(0.21, -0.245, -0.68);
+  fpWeaponGroup.add(leftHand);
+
+  const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), gloveMat);
+  rightHand.scale.set(0.9, 0.9, 1.2);
+  rightHand.position.set(0.24, -0.285, -0.36);
+  fpWeaponGroup.add(rightHand);
+
+  // 槍口火光
+  const flashGeo = new THREE.ConeGeometry(0.09, 0.28, 8);
+  flashGeo.rotateX(-Math.PI / 2);
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0 });
+  muzzleFlashMesh = new THREE.Mesh(flashGeo, flashMat);
+  muzzleFlashMesh.position.set(0.24, -0.205, -1.24);
+  fpWeaponGroup.add(muzzleFlashMesh);
+
+  muzzleLight = new THREE.PointLight(0xffaa00, 0, 12);
+  muzzleLight.position.set(0.24, -0.18, -1.24);
+  fpWeaponGroup.add(muzzleLight);
+
+  camera.add(fpWeaponGroup);
+  scene.add(camera);
+}
+
+function buildThirdPersonPlayerMesh() {
+  const built = createTacticalOperatorMesh({
+    armorColor: 0x264b3b,
+    clothColor: 0x1a221e,
+    visorColor: 0x10b981,
+    hasNameplate: false
+  });
+  playerBodyMesh = built.group;
+  playerBodyMesh.visible = false;
+  scene.add(playerBodyMesh);
+}
+
+function clear3DWorld() {
+  obstacleMeshes.forEach(m => scene.remove(m));
+  obstacleMeshes = [];
+  obstacles = [];
+
+  lootBoxes.forEach(b => scene.remove(b.mesh));
+  lootBoxes = [];
+
+  enemies.forEach(e => scene.remove(e.mesh));
+  enemies = [];
+
+  Object.values(remotePlayerMeshes).forEach(rp => scene.remove(rp.group));
+  remotePlayerMeshes = {};
+
+  tracers.forEach(t => scene.remove(t.mesh));
+  tracers = [];
+
+  particles.forEach(p => scene.remove(p.mesh));
+  particles = [];
+
+  extractZones.forEach(z => scene.remove(z.group));
+  extractZones = [];
+}
+
+function build3DMap(mapId) {
+  clear3DWorld();
+  const isLab = mapId === 'lab';
+
+  scene.background = new THREE.Color(isLab ? 0x070d12 : 0x0c110e);
+  scene.fog = new THREE.FogExp2(isLab ? 0x070d12 : 0x0c110e, isLab ? 0.016 : 0.013);
+
+  const hemiLight = new THREE.HemisphereLight(isLab ? 0x38bdf8 : 0x94a3b8, 0x1e293b, 0.7);
+  scene.add(hemiLight);
+  obstacleMeshes.push(hemiLight);
+
+  const dirLight = new THREE.DirectionalLight(isLab ? 0x7dd3fc : 0xfde68a, 1.0);
+  dirLight.position.set(35, 55, 25);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.width = 2048;
+  dirLight.shadow.mapSize.height = 2048;
+  dirLight.shadow.camera.near = 5;
+  dirLight.shadow.camera.far = 140;
+  const d = 60;
+  dirLight.shadow.camera.left = -d;
+  dirLight.shadow.camera.right = d;
+  dirLight.shadow.camera.top = d;
+  dirLight.shadow.camera.bottom = -d;
+  scene.add(dirLight);
+  obstacleMeshes.push(dirLight);
+
+  const floorGeo = new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2, 24, 24);
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: isLab ? 0x131c24 : 0x1a211d,
+    roughness: 0.85,
+    metalness: 0.15
+  });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  obstacleMeshes.push(floor);
+
+  const gridHelper = new THREE.GridHelper(WORLD_HALF * 2, 44, isLab ? 0x1e3a5f : 0x26322c, isLab ? 0x0f1f33 : 0x18201c);
+  gridHelper.position.y = 0.01;
+  scene.add(gridHelper);
+  obstacleMeshes.push(gridHelper);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: isLab ? 0x1e293b : 0x29302c, roughness: 0.7 });
+  const containerMat = new THREE.MeshStandardMaterial({ color: isLab ? 0x0369a1 : 0x7c2d12, roughness: 0.5, metalness: 0.4 });
+  const crateMat = new THREE.MeshStandardMaterial({ color: isLab ? 0x334155 : 0x4b533c, roughness: 0.6 });
+
+  function addBoxObstacle(x, z, w, h, d, mat) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, h / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    obstacleMeshes.push(mesh);
+    obstacles.push({
+      minX: x - w / 2,
+      maxX: x + w / 2,
+      minZ: z - d / 2,
+      maxZ: z + d / 2,
+      height: h
+    });
+  }
+
+  addBoxObstacle(0, -WORLD_HALF, WORLD_HALF * 2, 6, 1.5, wallMat);
+  addBoxObstacle(0, WORLD_HALF, WORLD_HALF * 2, 6, 1.5, wallMat);
+  addBoxObstacle(-WORLD_HALF, 0, 1.5, 6, WORLD_HALF * 2, wallMat);
+  addBoxObstacle(WORLD_HALF, 0, 1.5, 6, WORLD_HALF * 2, wallMat);
+
+  addBoxObstacle(0, -6, 12, 4.5, 1.2, wallMat);
+  addBoxObstacle(0, 6, 12, 4.5, 1.2, wallMat);
+  addBoxObstacle(-7, 0, 1.2, 4.5, 8, wallMat);
+  addBoxObstacle(7, 0, 1.2, 4.5, 8, wallMat);
+  addBoxObstacle(0, 0, 2.5, 1.6, 2.5, crateMat);
+
+  addBoxObstacle(-24, -22, 6.5, 3.2, 2.8, containerMat);
+  addBoxObstacle(-24, -17, 6.5, 3.2, 2.8, crateMat);
+  addBoxObstacle(-16, -24, 2.8, 3.2, 6.5, containerMat);
+
+  addBoxObstacle(24, -22, 6.5, 3.2, 2.8, containerMat);
+  addBoxObstacle(24, -17, 6.5, 3.2, 2.8, crateMat);
+  addBoxObstacle(16, -24, 2.8, 3.2, 6.5, containerMat);
+
+  addBoxObstacle(-22, 20, 8, 2.2, 2.2, crateMat);
+  addBoxObstacle(-15, 25, 4, 1.4, 2.5, crateMat);
+  addBoxObstacle(22, 20, 8, 2.2, 2.2, crateMat);
+  addBoxObstacle(15, 25, 4, 1.4, 2.5, crateMat);
+
+  [[-12, -10], [12, -10], [-12, 12], [12, 12], [0, 26], [0, -28], [-34, 0], [34, 0]].forEach(([px, pz]) => {
+    addBoxObstacle(px, pz, 2.4, 1.5, 2.4, crateMat);
+  });
+
+  createExtractZone(-42, -42, '西北裝甲撤離點');
+  createExtractZone(42, -42, '東北直升機坪');
+
+  spawnLootBoxes(isLab);
+  spawnEnemies(isLab);
+}
+
+function createExtractZone(x, z, label) {
+  const group = new THREE.Group();
+  group.position.set(x, 0.05, z);
+
+  const ringGeo = new THREE.RingGeometry(3.8, 4.3, 32);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  group.add(ring);
+
+  const beamGeo = new THREE.CylinderGeometry(3.8, 3.8, 12, 24, 1, true);
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.14, side: THREE.DoubleSide });
+  const beam = new THREE.Mesh(beamGeo, beamMat);
+  beam.position.y = 6;
+  group.add(beam);
+
+  const beaconLight = new THREE.PointLight(0x10b981, 1.8, 18);
+  beaconLight.position.y = 2.5;
+  group.add(beaconLight);
+
+  scene.add(group);
+  extractZones.push({ x, z, radius: 4.3, label, group, ring });
+}
+
+function spawnLootBoxes(isLab) {
+  const spots = [
+    { x: 0, z: 2.2, title: '核心機密保險箱', tier: 'high' },
+    { x: -24, z: -19.5, title: '重型軍火補給箱', tier: 'high' },
+    { x: 24, z: -19.5, title: '戰術裝備貨箱', tier: 'high' },
+    { x: -20, z: 22.5, title: '野戰醫療物資箱', tier: 'mid' },
+    { x: 20, z: 22.5, title: '工業工具物資箱', tier: 'mid' },
+    { x: -34, z: -3.2, title: '哨所彈藥箱', tier: 'low' },
+    { x: 34, z: 3.2, title: '後勤物資箱', tier: 'low' },
+    { x: 0, z: -31, title: '北側防線補給箱', tier: 'mid' },
+    { x: -12, z: -12.5, title: '巡邏隊物資箱', tier: 'low' },
+    { x: 12, z: 14.5, title: '廢棄物資箱', tier: 'low' }
+  ];
+
+  const lowPool = ['bolts', 'medkit', 'ammo_box', 'pm9', 'watch'];
+  const midPool = ['watch', 'mp5', 'ak74', 'armor_tac', 'painkiller', 'bp_tac'];
+  const highPool = ['gpu', 'intel', 'ledx', 'gold_lion', 'm4a1', 'asval', 'armor_heavy'];
+
+  spots.forEach((sp, idx) => {
+    const count = 2 + Math.floor(Math.random() * 3);
+    const items = [];
+    for (let i = 0; i < count; i++) {
+      let pool = lowPool;
+      const r = Math.random();
+      if (sp.tier === 'high' || isLab) {
+        pool = r < 0.45 ? highPool : (r < 0.8 ? midPool : lowPool);
+      } else if (sp.tier === 'mid') {
+        pool = r < 0.2 ? highPool : (r < 0.65 ? midPool : lowPool);
+      } else {
+        pool = r < 0.3 ? midPool : lowPool;
+      }
+      const key = pool[Math.floor(Math.random() * pool.length)];
+      items.push({ ...ITEM_DB[key], searched: false });
+    }
+    createLootBox3D(sp.x, sp.z, sp.title, items, sp.tier === 'high');
+  });
+}
+
+function createLootBox3D(x, z, title, items, isHighTier = false) {
+  const geo = new THREE.BoxGeometry(1.1, 0.65, 0.75);
+  const mat = new THREE.MeshStandardMaterial({
+    color: isHighTier ? 0xb45309 : 0x3f6212,
+    roughness: 0.4,
+    metalness: 0.5
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, 0.325, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.08, 0.77),
+    new THREE.MeshBasicMaterial({ color: isHighTier ? 0xf59e0b : 0x34d399 })
+  );
+  strip.position.y = 0.25;
+  mesh.add(strip);
+
+  scene.add(mesh);
+  lootBoxes.push({ x, z, title, items, mesh });
+}
+
+function spawnEnemies(isLab) {
+  const configs = [
+    { x: 0, z: -2, name: '暗區重裝衛兵', hp: 160, dmg: 22, range: 28, speed: 3.6, isBoss: true },
+    { x: -20, z: -15, name: '叛軍突擊兵', hp: 100, dmg: 14, range: 24, speed: 4.1, isBoss: false },
+    { x: 20, z: -15, name: '叛軍突擊兵', hp: 100, dmg: 14, range: 24, speed: 4.1, isBoss: false },
+    { x: -18, z: 16, name: '巡邏游擊兵', hp: 90, dmg: 12, range: 22, speed: 4.3, isBoss: false },
+    { x: 18, z: 16, name: '巡邏游擊兵', hp: 90, dmg: 12, range: 22, speed: 4.3, isBoss: false },
+    { x: 0, z: -34, name: '北線狙擊哨兵', hp: 110, dmg: 20, range: 35, speed: 3.5, isBoss: false },
+    { x: -34, z: -28, name: '撤離點伏擊兵', hp: 115, dmg: 16, range: 26, speed: 4.0, isBoss: false },
+    { x: 34, z: -28, name: '撤離點伏擊兵', hp: 115, dmg: 16, range: 26, speed: 4.0, isBoss: false }
+  ];
+
+  configs.forEach((cfg, i) => {
+    if (isLab) {
+      cfg.hp = Math.round(cfg.hp * 1.25);
+      cfg.dmg = Math.round(cfg.dmg * 1.25);
+    }
+
+    const built = createTacticalOperatorMesh({
+      armorColor: cfg.isBoss ? 0x7f1d1d : 0x3f3f46,
+      clothColor: cfg.isBoss ? 0x271212 : 0x18181b,
+      visorColor: cfg.isBoss ? 0xf59e0b : 0xef4444,
+      isHeavy: cfg.isBoss,
+      hasNameplate: false
+    });
+    const group = built.group;
+    group.position.set(cfg.x, 0, cfg.z);
+    scene.add(group);
+
+    enemies.push({
+      id: `ai_${i}`,
+      name: cfg.name,
+      x: cfg.x,
+      z: cfg.z,
+      hp: cfg.hp,
+      maxHp: cfg.hp,
+      dmg: cfg.dmg,
+      range: cfg.range,
+      speed: cfg.speed,
+      isBoss: cfg.isBoss,
+      mesh: group,
+      state: 'patrol',
+      patrolOrigin: { x: cfg.x, z: cfg.z },
+      patrolTarget: { x: cfg.x + (Math.random() - 0.5) * 10, z: cfg.z + (Math.random() - 0.5) * 10 },
+      lastShot: 0
+    });
+  });
+}
+
+/* ==================== 遠端連線玩家 3D 模型同步與友軍識別 ==================== */
+window.syncRemotePlayers3D = function() {
+  if (!scene || !raidState.active || !window.MP) return;
+  const activeUids = new Set();
+
+  Object.values(window.MP.onlinePlayers).forEach(p => {
+    if (!p.inRaid || p.mapId !== raidState.mapId || p.hp <= 0) return;
+    activeUids.add(p.uid);
+    const ally = isSquadMember(p.uid);
+
+    if (!remotePlayerMeshes[p.uid] || remotePlayerMeshes[p.uid].isAlly !== ally) {
+      if (remotePlayerMeshes[p.uid]) scene.remove(remotePlayerMeshes[p.uid].group);
+
+      const built = createTacticalOperatorMesh({
+        armorColor: ally ? 0x065f46 : 0x1e3a8a,
+        clothColor: ally ? 0x0f2920 : 0x172554,
+        visorColor: ally ? 0x34d399 : 0x38bdf8,
+        accentColor: ally ? 0x10b981 : 0x38bdf8,
+        hasNameplate: true,
+        nameText: `${ally ? '🛡️隊友 ' : ''}${p.uid}`,
+        isAlly: ally
+      });
+      built.group.position.set(p.x || 0, p.y || 0, p.z || 0);
+      scene.add(built.group);
+      remotePlayerMeshes[p.uid] = {
+        group: built.group,
+        targetPos: new THREE.Vector3(p.x || 0, p.y || 0, p.z || 0),
+        targetYaw: p.yaw || 0,
+        hp: p.hp,
+        maxHp: p.maxHp || 100,
+        isAlly: ally
+      };
+    } else {
+      remotePlayerMeshes[p.uid].targetPos.set(p.x || 0, p.y || 0, p.z || 0);
+      remotePlayerMeshes[p.uid].targetYaw = p.yaw || 0;
+      remotePlayerMeshes[p.uid].hp = p.hp;
+    }
+  });
+
+  Object.keys(remotePlayerMeshes).forEach(uid => {
+    if (!activeUids.has(uid)) {
+      scene.remove(remotePlayerMeshes[uid].group);
+      delete remotePlayerMeshes[uid];
+    }
+  });
+
+  const countEl = document.getElementById('hud-players-count');
+  if (countEl) countEl.textContent = `${activeUids.size + 1} 人`;
+};
+
+window.handleIncomingCombatEvent = function(ev) {
+  if (!window.MP) return;
+
+  if (ev.type === 'squad_sync' && Array.isArray(ev.members)) {
+    if (ev.members.includes(window.MP.userId)) {
+      window.MP.squadMembers = Array.from(new Set(ev.members)).slice(0, 4);
+      if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+      if (typeof window.syncRemotePlayers3D === 'function') window.syncRemotePlayers3D();
+    }
+    return;
+  }
+  if (ev.type === 'squad_leave' && ev.uid) {
+    if ((window.MP.squadMembers || []).includes(ev.uid)) {
+      window.MP.squadMembers = window.MP.squadMembers.filter(id => id !== ev.uid);
+      if (typeof window.renderSocialUI === 'function') window.renderSocialUI();
+      if (typeof window.syncRemotePlayers3D === 'function') window.syncRemotePlayers3D();
+    }
+    return;
+  }
+
+  if (!raidState.active || ev.mapId !== raidState.mapId) return;
+
+  if (ev.type === 'shot') {
+    const start = new THREE.Vector3(ev.sx, ev.sy, ev.sz);
+    const end = new THREE.Vector3(ev.ex, ev.ey, ev.ez);
+    spawnTracer3D(start, end, 0x38bdf8);
+  } else if (ev.type === 'hit_player' && ev.targetUid === window.MP.userId) {
+    if (isSquadMember(ev.senderId)) return;
+    takePlayerDamage(ev.damage, `幹員 ${ev.senderId}`);
+  } else if (ev.type === 'player_killed') {
+    addKillFeed(`${ev.killerId} 擊倒了 ${ev.victimId}`);
+    if (ev.droppedItems && ev.droppedItems.length > 0) {
+      createLootBox3D(ev.x, ev.z, `幹員 ${ev.victimId} 的戰術裝備箱`, ev.droppedItems, true);
+    }
+  }
+};
+
+function addKillFeed(text) {
+  const box = document.getElementById('hud-killfeed');
+  if (!box) return;
+  const line = document.createElement('div');
+  line.className = 'bg-black/75 border-l-2 border-rose-500 px-2.5 py-1 text-[11px] font-mono-tech text-stone-200 rounded-r';
+  line.textContent = `☠ ${text}`;
+  box.appendChild(line);
+  setTimeout(() => line.remove(), 5000);
+}
+
+/* ==================== 戰局啟動與控制 ==================== */
+function deployRaid() {
+  SFX.init();
+  SFX.playClick();
+
+  const weapon = getEquippedWeapon();
+  raidState.active = true;
+  raidState.mapId = playerState.selectedMap;
+  raidState.timeLeft = 480;
+  raidState.kills = 0;
+  raidState.xpEarned = 0;
+  raidState.maxHp = getPlayerMaxHp();
+  raidState.hp = raidState.maxHp;
+  raidState.stamina = 100;
+  raidState.adrenalineTimer = 0;
+  raidState.magAmmo = weapon.magSize;
+  raidState.reserveAmmo = weapon.magSize * 4;
+  raidState.reloading = false;
+  raidState.extractProgress = 0;
+  raidState.activeLootBox = null;
+  raidState.isBackpackModalOpen = false;
+  raidState.isADS = false;
+  raidState.recoilPitch = 0;
+
+  const spawns = [
+    new THREE.Vector3(0, 0, 44),
+    new THREE.Vector3(-32, 0, 40),
+    new THREE.Vector3(32, 0, 40),
+    new THREE.Vector3(-42, 0, 18),
+    new THREE.Vector3(42, 0, 18)
+  ];
+  const sp = spawns[Math.floor(Math.random() * spawns.length)];
+  raidState.pos.copy(sp);
+  raidState.yaw = 0;
+  raidState.pitch = 0;
+
+  document.getElementById('screen-hideout').classList.add('hidden');
+  document.getElementById('screen-result').classList.add('hidden');
+  document.getElementById('screen-raid').classList.remove('hidden');
+  document.getElementById('pointer-lock-overlay').classList.remove('hidden');
+  document.getElementById('loot-modal').classList.add('hidden');
+
+  document.getElementById('hud-map-name').textContent = raidState.mapId === 'lab' ? '零號地下實驗室' : '廢棄工業園區';
+
+  if (!renderer) initThreeEngine();
+  onWindowResize();
+  build3DMap(raidState.mapId);
+  updateRaidHUD();
+
+  if (window.syncMyPresence) window.syncMyPresence(window.getCurrentPresencePayload());
+  if (window.syncRemotePlayers3D) window.syncRemotePlayers3D();
+}
+
+function request3DPointerLock() {
+  const container = document.getElementById('canvas-container');
+  if (container && container.requestPointerLock) {
+    container.requestPointerLock();
+  }
+}
+
+function onPointerLockChange() {
+  const locked = document.pointerLockElement === document.getElementById('canvas-container');
+  raidState.pointerLocked = locked;
+  const overlay = document.getElementById('pointer-lock-overlay');
+  if (locked) {
+    overlay.classList.add('hidden');
+  } else if (raidState.active && !raidState.activeLootBox && !raidState.isBackpackModalOpen) {
+    overlay.classList.remove('hidden');
+  }
+}
+
+function onMouseMove3D(e) {
+  if (!raidState.active || !raidState.pointerLocked) return;
+  const sens = raidState.isADS ? 0.0012 : 0.0022;
+  raidState.yaw -= e.movementX * sens;
+  raidState.pitch -= e.movementY * sens;
+  const maxPitch = Math.PI / 2 - 0.08;
+  raidState.pitch = Math.max(-maxPitch, Math.min(maxPitch, raidState.pitch));
+}
+
+function onMouseDown3D(e) {
+  if (!raidState.active || !raidState.pointerLocked) return;
+  if (e.button === 0) {
+    raidState.mouseDown = true;
+    fireWeapon3D();
+  } else if (e.button === 2) {
+    raidState.isADS = true;
+    document.getElementById('ads-vignette').style.opacity = '1';
+  }
+}
+
+function onMouseUp3D(e) {
+  if (e.button === 0) raidState.mouseDown = false;
+  if (e.button === 2) {
+    raidState.isADS = false;
+    document.getElementById('ads-vignette').style.opacity = '0';
+  }
+}
+
+function onKeyDown3D(e) {
+  if (!raidState.active) return;
+  const code = e.code;
+  raidState.keys[code] = true;
+
+  if (code === 'KeyF') {
+    if (raidState.activeLootBox || raidState.isBackpackModalOpen) {
+      closeLootModal();
+    } else {
+      tryInteractLootBox();
+    }
+  } else if (code === 'Tab') {
+    e.preventDefault();
+    if (raidState.isBackpackModalOpen || raidState.activeLootBox) closeLootModal();
+    else openRaidBackpack();
+  } else if (code === 'KeyR') {
+    reloadWeapon3D();
+  } else if (code === 'KeyV') {
+    toggle3DCameraMode();
+  } else if (code === 'Digit1') {
+    useQuickHeal('medkit');
+  } else if (code === 'Digit2') {
+    useQuickHeal('painkiller');
+  } else if (code === 'Space' && raidState.onGround && raidState.stamina >= 12) {
+    raidState.velY = 6.8;
+    raidState.onGround = false;
+    raidState.stamina = Math.max(0, raidState.stamina - 12);
+  }
+}
+
+function onKeyUp3D(e) {
+  raidState.keys[e.code] = false;
+}
+
+function toggle3DCameraMode() {
+  raidState.cameraMode = raidState.cameraMode === 'FPP' ? 'TPP' : 'FPP';
+  document.getElementById('hud-camera-mode').textContent = raidState.cameraMode === 'FPP' ? '視角：第一人稱 (FPP)' : '視角：第三人稱越肩 (TPP)';
+  if (fpWeaponGroup) fpWeaponGroup.visible = raidState.cameraMode === 'FPP';
+  if (playerBodyMesh) playerBodyMesh.visible = raidState.cameraMode === 'TPP';
+  SFX.playClick();
+}
+
+function reloadWeapon3D() {
+  const weapon = getEquippedWeapon();
+  if (raidState.reloading || raidState.magAmmo >= weapon.magSize) return;
+  if (raidState.reserveAmmo <= 0) {
+    showToast('備用彈藥已耗盡！', 'warn');
+    return;
+  }
+  raidState.reloading = true;
+  SFX.playReload();
+  document.getElementById('hud-reload-hint').textContent = '正在更換彈匣...';
+  setTimeout(() => {
+    if (!raidState.active) return;
+    const needed = weapon.magSize - raidState.magAmmo;
+    const load = Math.min(needed, raidState.reserveAmmo);
+    raidState.magAmmo += load;
+    raidState.reserveAmmo -= load;
+    raidState.reloading = false;
+    document.getElementById('hud-reload-hint').textContent = '[R] 換彈 | [右鍵] 開鏡';
+    updateRaidHUD();
+  }, 1150);
+}
+
+function fireWeapon3D() {
+  if (!raidState.active || raidState.reloading) return;
+  const now = performance.now();
+  const weapon = getEquippedWeapon();
+  if (now - raidState.lastShotTime < weapon.fireRate) return;
+
+  if (raidState.magAmmo <= 0) {
+    reloadWeapon3D();
+    return;
+  }
+
+  raidState.lastShotTime = now;
+  raidState.magAmmo--;
+  SFX.playGunshot(weapon.dmg >= 40);
+
+  if (muzzleFlashMesh && muzzleLight) {
+    muzzleFlashMesh.material.opacity = 0.95;
+    muzzleFlashMesh.rotation.z = Math.random() * Math.PI;
+    muzzleLight.intensity = 3.5;
+    setTimeout(() => {
+      if (muzzleFlashMesh) muzzleFlashMesh.material.opacity = 0;
+      if (muzzleLight) muzzleLight.intensity = 0;
+    }, 45);
+  }
+
+  if (fpWeaponGroup) {
+    fpWeaponGroup.position.z += 0.045;
+  }
+  raidState.recoilPitch += 0.016;
+  raidState.pitch = Math.min(Math.PI / 2 - 0.08, raidState.pitch + 0.012);
+
+  const spread = weapon.spread * (raidState.isADS ? 0.35 : 1.0);
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2((Math.random() - 0.5) * spread * 12, (Math.random() - 0.5) * spread * 12);
+  raycaster.setFromCamera(ndc, camera);
+
+  const startPos = raycaster.ray.origin.clone();
+  let endPos = startPos.clone().addScaledVector(raycaster.ray.direction, 80);
+
+  const wallHits = raycaster.intersectObjects(obstacleMeshes, false);
+  let closestDist = wallHits.length > 0 ? wallHits[0].distance : 80;
+  if (wallHits.length > 0) {
+    endPos = wallHits[0].point.clone();
+    spawnImpactSparks(endPos, 0xfbbf24);
+  }
+
+  let hitSomething = false;
+  let isHeadshot = false;
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const en = enemies[i];
+    const hits = raycaster.intersectObjects(en.mesh.children, true);
+    if (hits.length > 0 && hits[0].distance < closestDist) {
+      closestDist = hits[0].distance;
+      endPos = hits[0].point.clone();
+      isHeadshot = hits[0].point.y > 1.48;
+      const finalDmg = Math.round(weapon.dmg * (isHeadshot ? 1.75 : 1.0));
+      en.hp -= finalDmg;
+      en.state = 'combat';
+      hitSomething = true;
+      spawnImpactSparks(endPos, 0xef4444);
+
+      if (en.hp <= 0) {
+        raidState.kills++;
+        raidState.xpEarned += en.isBoss ? 300 : 100;
+        addKillFeed(`你擊斃了 ${en.name}${isHeadshot ? ' (爆頭)' : ''}`);
+        const dropPool = en.isBoss ? ['asval', 'gold_lion', 'ledx', 'armor_heavy'] : ['ak74', 'medkit', 'watch', 'ammo_box'];
+        const dropItems = [
+          { ...ITEM_DB[dropPool[Math.floor(Math.random() * dropPool.length)]], searched: false },
+          { ...ITEM_DB.medkit, searched: false }
+        ];
+        createLootBox3D(en.x, en.z, `${en.name} 的戰利品箱`, dropItems, en.isBoss);
+        scene.remove(en.mesh);
+        enemies.splice(i, 1);
+      }
+      break;
+    }
+  }
+
+  if (!hitSomething) {
+    for (const [uid, rp] of Object.entries(remotePlayerMeshes)) {
+      if (isSquadMember(uid)) continue;
+      const hits = raycaster.intersectObjects(rp.group.children, true);
+      if (hits.length > 0 && hits[0].distance < closestDist) {
+        closestDist = hits[0].distance;
+        endPos = hits[0].point.clone();
+        isHeadshot = hits[0].point.y > 1.48;
+        const finalDmg = Math.round(weapon.dmg * (isHeadshot ? 1.7 : 1.0));
+        hitSomething = true;
+        spawnImpactSparks(endPos, 0xef4444);
+        if (window.sendCombatEvent) {
+          window.sendCombatEvent({
+            type: 'hit_player',
+            mapId: raidState.mapId,
+            targetUid: uid,
+            damage: finalDmg,
+            headshot: isHeadshot
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  if (hitSomething) {
+    SFX.playHit(isHeadshot);
+    const hm = document.getElementById('hit-marker');
+    hm.style.opacity = '1';
+    hm.style.color = isHeadshot ? '#f59e0b' : '#ef4444';
+    setTimeout(() => { hm.style.opacity = '0'; }, 90);
+  }
+
+  spawnTracer3D(startPos.clone().add(new THREE.Vector3(0, -0.1, 0)), endPos, 0xfde047);
+
+  if (window.sendCombatEvent) {
+    window.sendCombatEvent({
+      type: 'shot',
+      mapId: raidState.mapId,
+      sx: startPos.x, sy: startPos.y - 0.1, sz: startPos.z,
+      ex: endPos.x, ey: endPos.y, ez: endPos.z
+    });
+  }
+
+  updateRaidHUD();
+}
+
+function spawnTracer3D(start, end, colorHex) {
+  const dist = start.distanceTo(end);
+  if (dist < 0.5) return;
+  const geo = new THREE.CylinderGeometry(0.015, 0.015, dist, 6);
+  geo.rotateX(Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.75 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(start).lerp(end, 0.5);
+  mesh.lookAt(end);
+  scene.add(mesh);
+  tracers.push({ mesh, life: 0.08 });
+}
+
+function spawnImpactSparks(pos, colorHex) {
+  for (let i = 0; i < 6; i++) {
+    const geo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(pos);
+    scene.add(mesh);
+    particles.push({
+      mesh,
+      vel: new THREE.Vector3((Math.random() - 0.5) * 6, Math.random() * 5, (Math.random() - 0.5) * 6),
+      life: 0.28
+    });
+  }
+}
+
+function takePlayerDamage(rawDmg, attackerName = '敵火') {
+  if (!raidState.active) return;
+  const reduction = getPlayerArmorReduction();
+  const actualDmg = Math.max(2, Math.round(rawDmg * (1 - reduction)));
+  raidState.hp = Math.max(0, raidState.hp - actualDmg);
+
+  const vig = document.getElementById('damage-vignette');
+  vig.style.opacity = '1';
+  setTimeout(() => { vig.style.opacity = '0'; }, 180);
+  updateRaidHUD();
+
+  if (raidState.hp <= 0) {
+    finishRaid(false, attackerName);
+  }
+}
+
+function useQuickHeal(type) {
+  if (!raidState.active) return;
+  const idx = playerState.backpack.findIndex(it => it.id === type);
+  if (idx === -1) {
+    showToast(`隨身背包內沒有${type === 'medkit' ? '戰術急救包' : '軍用腎上腺素'}！`, 'warn');
+    return;
+  }
+  const [item] = playerState.backpack.splice(idx, 1);
+  SFX.playHeal();
+  if (item.heal) {
+    raidState.hp = Math.min(raidState.maxHp, raidState.hp + item.heal);
+    showToast(`使用 ${item.name}，恢復 ${item.heal} 點生命值！`, 'success');
+  } else if (item.staminaBoost) {
+    raidState.stamina = 100;
+    raidState.adrenalineTimer = 12;
+    showToast('注入腎上腺素！體力回滿且移動速度提升 12 秒！', 'success');
+  }
+  updateRaidHUD();
+}
+
+/* ==================== 搜刮系統與隨身背包 ==================== */
+function tryInteractLootBox() {
+  let nearest = null;
+  let minD = 3.2;
+  lootBoxes.forEach(box => {
+    const d = Math.hypot(box.x - raidState.pos.x, box.z - raidState.pos.z);
+    if (d < minD) {
+      minD = d;
+      nearest = box;
+    }
+  });
+  if (!nearest) return;
+
+  raidState.activeLootBox = nearest;
+  raidState.mouseDown = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  document.getElementById('pointer-lock-overlay').classList.add('hidden');
+  document.getElementById('loot-modal-title').textContent = nearest.title;
+  document.getElementById('loot-container-panel').classList.remove('hidden');
+  document.getElementById('loot-modal').classList.remove('hidden');
+  SFX.playClick();
+  renderLootModal();
+}
+
+function openRaidBackpack() {
+  raidState.activeLootBox = null;
+  raidState.isBackpackModalOpen = true;
+  raidState.mouseDown = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  document.getElementById('pointer-lock-overlay').classList.add('hidden');
+  document.getElementById('loot-modal-title').textContent = '隨身戰術背包整理';
+  document.getElementById('loot-container-panel').classList.add('hidden');
+  document.getElementById('loot-modal').classList.remove('hidden');
+  SFX.playClick();
+  renderLootModal();
+}
+
+function closeLootModal() {
+  raidState.activeLootBox = null;
+  raidState.isBackpackModalOpen = false;
+  document.getElementById('loot-modal').classList.add('hidden');
+  updateRaidHUD();
+  request3DPointerLock();
+}
+
+function renderLootModal() {
+  const bpCap = getBackpackCapacity();
+  document.getElementById('loot-modal-bp-cap').textContent = `${playerState.backpack.length} / ${bpCap}`;
+
+  const cGrid = document.getElementById('loot-container-grid');
+  cGrid.innerHTML = '';
+  if (raidState.activeLootBox) {
+    raidState.activeLootBox.items.forEach((item, idx) => {
+      if (!item.searched) {
+        const slot = document.createElement('div');
+        slot.className = 'searching-slot border border-amber-500 bg-[#141917] rounded-lg h-20 flex flex-col items-center justify-center text-center p-2';
+        slot.innerHTML = `<div class="text-lg animate-spin">🔍</div><div class="text-[10px] text-amber-300 font-bold mt-1">辨識物資中...</div>`;
+        cGrid.appendChild(slot);
+        setTimeout(() => {
+          item.searched = true;
+          SFX.playLootBeep();
+          if (raidState.activeLootBox) renderLootModal();
+        }, 420 + idx * 180);
+      } else {
+        cGrid.appendChild(createItemCard(item, () => {
+          if (playerState.backpack.length >= bpCap) {
+            showToast('隨身背包已滿！請先丟棄或使用道具', 'warn');
+            return;
+          }
+          playerState.backpack.push(item);
+          raidState.activeLootBox.items.splice(idx, 1);
+          SFX.playClick();
+          renderLootModal();
+          updateRaidHUD();
+        }, '點擊收入背包'));
+      }
+    });
+  }
+
+  const pGrid = document.getElementById('loot-player-grid');
+  pGrid.innerHTML = '';
+  playerState.backpack.forEach((item, idx) => {
+    pGrid.appendChild(createItemCard(item, () => {
+      if (item.type === 'consumable') {
+        playerState.backpack.splice(idx, 1);
+        SFX.playHeal();
+        if (item.heal) raidState.hp = Math.min(raidState.maxHp, raidState.hp + item.heal);
+        if (item.staminaBoost) { raidState.stamina = 100; raidState.adrenalineTimer = 12; }
+        if (item.ammo) raidState.reserveAmmo += item.ammo;
+        showToast(`已使用 ${item.name}`, 'success');
+      } else if (raidState.activeLootBox) {
+        raidState.activeLootBox.items.push(item);
+        playerState.backpack.splice(idx, 1);
+        SFX.playClick();
+      } else {
+        playerState.backpack.splice(idx, 1);
+        showToast(`已丟棄 ${item.name}`, 'info');
+      }
+      renderLootModal();
+      updateRaidHUD();
+    }, item.type === 'consumable' ? '點擊立即使用' : '點擊移出/丟棄'));
+  });
+}
+
+function takeAllLoot() {
+  if (!raidState.activeLootBox) return;
+  const bpCap = getBackpackCapacity();
+  const remaining = [];
+  raidState.activeLootBox.items.forEach(item => {
+    item.searched = true;
+    if (playerState.backpack.length < bpCap) {
+      playerState.backpack.push(item);
+    } else {
+      remaining.push(item);
+    }
+  });
+  raidState.activeLootBox.items = remaining;
+  SFX.playLootBeep();
+  renderLootModal();
+  updateRaidHUD();
+}
+
+/* ==================== 3D 物理碰撞與主迴圈 ==================== */
+function resolveHorizontalCollision(pos, radius) {
+  pos.x = Math.max(-WORLD_HALF + 1.5, Math.min(WORLD_HALF - 1.5, pos.x));
+  pos.z = Math.max(-WORLD_HALF + 1.5, Math.min(WORLD_HALF - 1.5, pos.z));
+
+  for (const ob of obstacles) {
+    if (pos.y >= ob.height - 0.1) continue;
+    const closestX = Math.max(ob.minX, Math.min(pos.x, ob.maxX));
+    const closestZ = Math.max(ob.minZ, Math.min(pos.z, ob.maxZ));
+    const dx = pos.x - closestX;
+    const dz = pos.z - closestZ;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < radius * radius) {
+      const dist = Math.sqrt(distSq) || 0.001;
+      const push = radius - dist;
+      pos.x += (dx / dist) * push;
+      pos.z += (dz / dist) * push;
+    }
+  }
+}
+
+function animate3D() {
+  requestAnimationFrame(animate3D);
+  if (!raidState.active || !renderer || !scene || !camera) return;
+
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  raidState.timeLeft -= dt;
+  if (raidState.timeLeft <= 0) {
+    finishRaid(false, '行動超時失聯');
+    return;
+  }
+
+  if (raidState.mouseDown && getEquippedWeapon().auto && raidState.pointerLocked) {
+    fireWeapon3D();
+  }
+
+  if (fpWeaponGroup) {
+    fpWeaponGroup.position.z += (0 - fpWeaponGroup.position.z) * 14 * dt;
+    const targetX = raidState.isADS ? -0.24 : 0;
+    const targetY = raidState.isADS ? 0.055 : 0;
+    fpWeaponGroup.position.x += (targetX - fpWeaponGroup.position.x) * 16 * dt;
+    fpWeaponGroup.position.y += (targetY - fpWeaponGroup.position.y) * 16 * dt;
+  }
+
+  const targetFov = raidState.isADS ? 46 : 72;
+  if (Math.abs(camera.fov - targetFov) > 0.2) {
+    camera.fov += (targetFov - camera.fov) * 15 * dt;
+    camera.updateProjectionMatrix();
+  }
+
+  let forward = 0, strafe = 0;
+  if (raidState.pointerLocked) {
+    if (raidState.keys['KeyW'] || raidState.keys['ArrowUp']) forward += 1;
+    if (raidState.keys['KeyS'] || raidState.keys['ArrowDown']) forward -= 1;
+    if (raidState.keys['KeyA'] || raidState.keys['ArrowLeft']) strafe -= 1;
+    if (raidState.keys['KeyD'] || raidState.keys['ArrowRight']) strafe += 1;
+  }
+
+  const isMoving = forward !== 0 || strafe !== 0;
+  const wantsSprint = raidState.keys['ShiftLeft'] && isMoving && !raidState.isADS && raidState.stamina > 2;
+
+  if (raidState.adrenalineTimer > 0) raidState.adrenalineTimer -= dt;
+
+  if (wantsSprint) {
+    raidState.stamina = Math.max(0, raidState.stamina - 22 * dt);
+  } else {
+    raidState.stamina = Math.min(100, raidState.stamina + 14 * dt);
+  }
+
+  let moveSpeed = wantsSprint ? 9.2 : (raidState.isADS ? 3.5 : 5.8);
+  if (raidState.adrenalineTimer > 0) moveSpeed *= 1.22;
+
+  const sinY = Math.sin(raidState.yaw);
+  const cosY = Math.cos(raidState.yaw);
+  const dirX = (-sinY * forward) + (cosY * strafe);
+  const dirZ = (-cosY * forward) + (-sinY * strafe);
+  const len = Math.hypot(dirX, dirZ) || 1;
+
+  if (isMoving) {
+    raidState.pos.x += (dirX / len) * moveSpeed * dt;
+    raidState.pos.z += (dirZ / len) * moveSpeed * dt;
+  }
+
+  // 第一人稱手臂自然呼吸擺動
+  if (fpWeaponGroup && raidState.cameraMode === 'FPP') {
+    fpBobPhase += dt * (isMoving ? moveSpeed * 1.6 : 1.5);
+    const bobAmt = isMoving ? 0.008 : 0.0018;
+    fpWeaponGroup.position.y += Math.sin(fpBobPhase * 2) * bobAmt * 0.25;
+  }
+
+  raidState.velY -= 18 * dt;
+  raidState.pos.y += raidState.velY * dt;
+  if (raidState.pos.y <= 0) {
+    raidState.pos.y = 0;
+    raidState.velY = 0;
+    raidState.onGround = true;
+  }
+
+  resolveHorizontalCollision(raidState.pos, PLAYER_RADIUS);
+
+  if (playerBodyMesh) {
+    playerBodyMesh.position.copy(raidState.pos);
+    playerBodyMesh.rotation.y = raidState.yaw + Math.PI;
+    animateHumanWalk(playerBodyMesh, isMoving ? moveSpeed : 0, dt);
+  }
+
+  if (raidState.cameraMode === 'FPP') {
+    camera.position.set(raidState.pos.x, raidState.pos.y + PLAYER_HEIGHT, raidState.pos.z);
+  } else {
+    const camDist = 3.2;
+    const rightOffset = 0.65;
+    const targetCamX = raidState.pos.x + Math.sin(raidState.yaw) * camDist + Math.cos(raidState.yaw) * rightOffset;
+    const targetCamZ = raidState.pos.z + Math.cos(raidState.yaw) * camDist - Math.sin(raidState.yaw) * rightOffset;
+    camera.position.set(targetCamX, raidState.pos.y + PLAYER_HEIGHT + 0.35, targetCamZ);
+  }
+  camera.rotation.y = raidState.yaw;
+  camera.rotation.x = raidState.pitch;
+
+  // 更新其他連線玩家人形動畫
+  Object.values(remotePlayerMeshes).forEach(rp => {
+    const moveDist = rp.group.position.distanceTo(rp.targetPos);
+    rp.group.position.lerp(rp.targetPos, 12 * dt);
+    rp.group.rotation.y = rp.targetYaw + Math.PI;
+    animateHumanWalk(rp.group, moveDist > 0.02 ? 5.0 : 0, dt);
+  });
+
+  // 更新 AI 敵人行為與人形步行動畫
+  const now = performance.now();
+  enemies.forEach(en => {
+    const dx = raidState.pos.x - en.x;
+    const dz = raidState.pos.z - en.z;
+    const distToPlayer = Math.hypot(dx, dz);
+
+    if (distToPlayer < en.range) {
+      en.state = 'combat';
+      const angle = Math.atan2(dx, dz);
+      en.mesh.rotation.y = angle;
+
+      if (distToPlayer > 9) {
+        en.x += Math.sin(angle) * en.speed * dt;
+        en.z += Math.cos(angle) * en.speed * dt;
+        animateHumanWalk(en.mesh, en.speed, dt);
+      } else {
+        animateHumanWalk(en.mesh, 0, dt);
+      }
+      en.mesh.position.set(en.x, 0, en.z);
+
+      if (now - en.lastShot > (en.isBoss ? 750 : 1150)) {
+        en.lastShot = now;
+        const start = new THREE.Vector3(en.x, 1.35, en.z);
+        const target = new THREE.Vector3(
+          raidState.pos.x + (Math.random() - 0.5) * 1.2,
+          1.2 + (Math.random() - 0.5) * 0.5,
+          raidState.pos.z + (Math.random() - 0.5) * 1.2
+        );
+        spawnTracer3D(start, target, 0xf87171);
+        if (Math.random() < 0.42) {
+          takePlayerDamage(en.dmg, en.name);
+        }
+      }
+    } else {
+      const pdx = en.patrolTarget.x - en.x;
+      const pdz = en.patrolTarget.z - en.z;
+      const pDist = Math.hypot(pdx, pdz);
+      if (pDist < 1) {
+        en.patrolTarget = {
+          x: en.patrolOrigin.x + (Math.random() - 0.5) * 14,
+          z: en.patrolOrigin.z + (Math.random() - 0.5) * 14
+        };
+        animateHumanWalk(en.mesh, 0, dt);
+      } else {
+        const pAngle = Math.atan2(pdx, pdz);
+        en.x += Math.sin(pAngle) * (en.speed * 0.45) * dt;
+        en.z += Math.cos(pAngle) * (en.speed * 0.45) * dt;
+        en.mesh.rotation.y = pAngle;
+        en.mesh.position.set(en.x, 0, en.z);
+        animateHumanWalk(en.mesh, en.speed * 0.45, dt);
+      }
+    }
+  });
+
+  // 附近物資箱提示
+  let nearBox = null;
+  lootBoxes.forEach(box => {
+    if (Math.hypot(box.x - raidState.pos.x, box.z - raidState.pos.z) < 3.0) nearBox = box;
+  });
+  const promptEl = document.getElementById('hud-interact-prompt');
+  if (nearBox && !raidState.activeLootBox) {
+    promptEl.classList.remove('hidden');
+    document.getElementById('hud-interact-name').textContent = `${nearBox.title} (${nearBox.items.length}件)`;
+  } else {
+    promptEl.classList.add('hidden');
+  }
+
+  // 檢查綠色撤離點
+  let inExtract = false;
+  extractZones.forEach(ez => {
+    ez.ring.rotation.z += dt * 1.5;
+    if (Math.hypot(ez.x - raidState.pos.x, ez.z - raidState.pos.z) <= ez.radius) {
+      inExtract = true;
+    }
+  });
+
+  const exBox = document.getElementById('hud-extract-box');
+  if (inExtract) {
+    exBox.classList.remove('hidden');
+    const prevSec = Math.ceil(5 - raidState.extractProgress);
+    raidState.extractProgress += dt;
+    const curSec = Math.max(0, 5 - raidState.extractProgress);
+    document.getElementById('hud-extract-timer').textContent = `${curSec.toFixed(1)}s`;
+    if (Math.ceil(curSec) < prevSec) SFX.playExtractTick();
+    if (raidState.extractProgress >= 5.0) {
+      finishRaid(true);
+      return;
+    }
+  } else {
+    raidState.extractProgress = 0;
+    exBox.classList.add('hidden');
+  }
+
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    tracers[i].life -= dt;
+    if (tracers[i].life <= 0) {
+      scene.remove(tracers[i].mesh);
+      tracers.splice(i, 1);
+    }
+  }
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt;
+    p.vel.y -= 12 * dt;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      particles.splice(i, 1);
+    }
+  }
+
+  if (window.syncMyPresence && now - (window.MP?.lastSyncTime || 0) > 120) {
+    window.syncMyPresence(window.getCurrentPresencePayload());
+  }
+
+  updateRaidHUD();
+  drawMinimap2D();
+  renderer.render(scene, camera);
+}
+
+function updateRaidHUD() {
+  const mins = Math.floor(Math.max(0, raidState.timeLeft) / 60);
+  const secs = Math.floor(Math.max(0, raidState.timeLeft) % 60);
+  document.getElementById('hud-timer').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  let lootVal = 0;
+  let medCount = 0;
+  let pkCount = 0;
+  playerState.backpack.forEach(it => {
+    lootVal += it.price;
+    if (it.id === 'medkit') medCount++;
+    if (it.id === 'painkiller') pkCount++;
+  });
+  document.getElementById('hud-loot-val').textContent = `₽ ${lootVal.toLocaleString()}`;
+  document.getElementById('hud-medkit-count').textContent = `剩餘: ${medCount}`;
+  document.getElementById('hud-painkiller-count').textContent = `剩餘: ${pkCount}`;
+
+  document.getElementById('hud-hp-text').textContent = `${Math.round(raidState.hp)} / ${raidState.maxHp}`;
+  document.getElementById('hud-hp-bar').style.width = `${(raidState.hp / raidState.maxHp) * 100}%`;
+  document.getElementById('hud-stam-text').textContent = `${Math.round(raidState.stamina)}%`;
+  document.getElementById('hud-stam-bar').style.width = `${raidState.stamina}%`;
+
+  const weapon = getEquippedWeapon();
+  document.getElementById('hud-weapon-name').textContent = weapon.name;
+  document.getElementById('hud-ammo-mag').textContent = raidState.magAmmo;
+  document.getElementById('hud-ammo-reserve').textContent = raidState.reserveAmmo;
+}
+
+function drawMinimap2D() {
+  const canvas = document.getElementById('minimapCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  const scale = w / (WORLD_HALF * 2);
+
+  ctx.fillStyle = '#090d0b';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#26322c';
+  obstacles.forEach(ob => {
+    const rx = (ob.minX + WORLD_HALF) * scale;
+    const rz = (ob.minZ + WORLD_HALF) * scale;
+    const rw = (ob.maxX - ob.minX) * scale;
+    const rh = (ob.maxZ - ob.minZ) * scale;
+    ctx.fillRect(rx, rz, rw, rh);
+  });
+
+  extractZones.forEach(ez => {
+    const ex = (ez.x + WORLD_HALF) * scale;
+    const ezY = (ez.z + WORLD_HALF) * scale;
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.35)';
+    ctx.beginPath();
+    ctx.arc(ex, ezY, ez.radius * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = '#ef4444';
+  enemies.forEach(en => {
+    const ex = (en.x + WORLD_HALF) * scale;
+    const ez = (en.z + WORLD_HALF) * scale;
+    ctx.beginPath();
+    ctx.arc(ex, ez, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  Object.entries(remotePlayerMeshes).forEach(([uid, rp]) => {
+    const rx = (rp.group.position.x + WORLD_HALF) * scale;
+    const rz = (rp.group.position.z + WORLD_HALF) * scale;
+    ctx.fillStyle = isSquadMember(uid) ? '#10b981' : '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(rx, rz, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  const px = (raidState.pos.x + WORLD_HALF) * scale;
+  const pz = (raidState.pos.z + WORLD_HALF) * scale;
+  ctx.save();
+  ctx.translate(px, pz);
+  ctx.rotate(-raidState.yaw);
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.moveTo(0, -5);
+  ctx.lineTo(4, 4);
+  ctx.lineTo(-4, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function finishRaid(success, killerName = '未知威脅') {
+  raidState.active = false;
+  raidState.mouseDown = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+
+  if (window.syncMyPresence) window.syncMyPresence(window.getCurrentPresencePayload());
+
+  document.getElementById('screen-raid').classList.add('hidden');
+  document.getElementById('screen-result').classList.remove('hidden');
+
+  const card = document.getElementById('result-card');
+  const badge = document.getElementById('result-badge');
+  const title = document.getElementById('result-title');
+  const sub = document.getElementById('result-subtitle');
+  const listEl = document.getElementById('res-items-list');
+  listEl.innerHTML = '';
+
+  let totalVal = 0;
+
+  if (success) {
+    card.className = 'bg-[#101412] border-2 border-emerald-500/50 rounded-2xl p-6 sm:p-8 shadow-2xl text-center';
+    badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-mono-tech font-black tracking-widest uppercase mb-3 bg-emerald-500/20 text-emerald-400';
+    badge.textContent = 'EXTRACTION SUCCESSFUL';
+    title.textContent = '成功撤離戰區！';
+    sub.textContent = '所有帶出的戰利品已安全轉移至基地倉庫。';
+
+    const broughtOut = [...playerState.backpack];
+    broughtOut.forEach(it => {
+      totalVal += it.price;
+      listEl.appendChild(createItemCard(it, () => {}));
+      if (playerState.stash.length < 24) {
+        playerState.stash.push(it);
+      } else {
+        playerState.money += Math.round(it.price * 0.8);
+      }
+    });
+    playerState.backpack = [];
+    raidState.xpEarned += 150 + Math.round(totalVal / 500);
+  } else {
+    card.className = 'bg-[#101412] border-2 border-rose-500/50 rounded-2xl p-6 sm:p-8 shadow-2xl text-center';
+    badge.className = 'inline-block px-3 py-1 rounded-full text-xs font-mono-tech font-black tracking-widest uppercase mb-3 bg-rose-500/20 text-rose-400';
+    badge.textContent = 'KILLED IN ACTION';
+    title.textContent = `行動陣亡（遭 ${killerName} 擊殺）`;
+    sub.textContent = '隨身攜帶的武器、護甲與背包戰利品已遺留在戰區中...';
+
+    const droppedAll = [];
+    if (playerState.equipped.weapon) droppedAll.push(playerState.equipped.weapon);
+    if (playerState.equipped.armor) droppedAll.push(playerState.equipped.armor);
+    droppedAll.push(...playerState.backpack);
+
+    if (window.sendCombatEvent && window.MP) {
+      window.sendCombatEvent({
+        type: 'player_killed',
+        mapId: raidState.mapId,
+        killerId: killerName,
+        victimId: window.MP.userId,
+        x: raidState.pos.x,
+        z: raidState.pos.z,
+        droppedItems: droppedAll
+      });
+    }
+
+    playerState.equipped.weapon = null;
+    playerState.equipped.armor = null;
+    playerState.backpack = [];
+    listEl.innerHTML = `<div class="col-span-full text-xs text-rose-400 py-4">無任何物資帶出（全部裝備已掉落於戰場）</div>`;
+  }
+
+  playerState.xp += raidState.xpEarned;
+  while (playerState.xp >= playerState.level * 500) {
+    playerState.xp -= playerState.level * 500;
+    playerState.level++;
+  }
+
+  document.getElementById('res-kills').textContent = raidState.kills;
+  document.getElementById('res-value').textContent = `₽ ${totalVal.toLocaleString()}`;
+  document.getElementById('res-xp').textContent = `+${raidState.xpEarned} XP`;
+
+  if (window.saveCloudProfile) window.saveCloudProfile();
+}
+
+function returnToHideout() {
+  SFX.playClick();
+  document.getElementById('screen-result').classList.add('hidden');
+  document.getElementById('screen-hideout').classList.remove('hidden');
+  renderHideout();
+}
+
+renderHideout(false);
+
+window.openNetConfigModal = function() {
+  if (typeof SFX !== 'undefined' && SFX.playClick) SFX.playClick();
+  const modal = document.getElementById('net-config-modal');
+  if (modal) modal.classList.remove('hidden');
+};
+
+window.closeNetConfigModal = function() {
+  if (typeof SFX !== 'undefined' && SFX.playClick) SFX.playClick();
+  const modal = document.getElementById('net-config-modal');
+  if (modal) modal.classList.add('hidden');
+};
+
+window.applyCustomFirebaseConfig = function() {
+  const inputEl = document.getElementById('input-firebase-json');
+  const raw = inputEl ? inputEl.value.trim() : '';
+  if (!raw) {
+    if (typeof showToast === 'function') showToast('請貼上有效的 Firebase JSON 設定！', 'warn');
+    return;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed.apiKey || !parsed.projectId) {
+      throw new Error('缺少必要欄位');
+    }
+    window.closeNetConfigModal();
+    if (typeof showToast === 'function') showToast('正在連線至雲端多人伺服器...', 'info');
+    if (typeof window.reinitCloudWithConfig === 'function') {
+      window.reinitCloudWithConfig(parsed);
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('JSON 格式不正確，請確認括號與雙引號格式', 'error');
+  }
+};
+</script>
+</body>
+</html>
