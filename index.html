@@ -6,12 +6,792 @@
   <title>暗區撤離 3D：零號行動 (ZERO PROTOCOL 3D)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
     body {
       font-family: 'Inter', sans-serif;
       background-color: #080b0a;
+      color: #e4e4e7;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    .tactical-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .tactical-scroll::-webkit-scrollbar-track { background: #101513; border-radius: 999px; }
+    .tactical-scroll::-webkit-scrollbar-thumb { background: #2c3833; border-radius: 999px; }
+    .tactical-scroll::-webkit-scrollbar-thumb:hover { background: #3f524a; }
+    .rarity-common { border-color: #52525b; background: linear-gradient(145deg, rgba(39,39,42,0.7), rgba(24,24,27,0.9)); }
+    .rarity-rare { border-color: #0284c7; background: linear-gradient(145deg, rgba(12,74,110,0.5), rgba(15,23,42,0.9)); }
+    .rarity-epic { border-color: #9333ea; background: linear-gradient(145deg, rgba(88,28,135,0.5), rgba(24,16,36,0.9)); }
+    .rarity-legendary { border-color: #eab308; background: linear-gradient(145deg, rgba(113,63,18,0.65), rgba(28,20,10,0.95)); box-shadow: inset 0 0 12px rgba(234,179,8,0.22); }
+    @keyframes pulse-border {
+      0%, 100% { border-color: rgba(16, 185, 129, 0.9); box-shadow: 0 0 20px rgba(16, 185, 129, 0.35); }
+      50% { border-color: rgba(16, 185, 129, 0.3); box-shadow: 0 0 5px rgba(16, 185, 129, 0.1); }
+    }
+    .extract-pulse { animation: pulse-border 1.5s infinite; }
+    #canvas-container { width: 100%; height: 100%; position: relative; }
+    #canvas-container canvas { display: block; width: 100% !important; height: 100% !important; outline: none; }
+    .hitmarker-active { opacity: 1 !important; transform: translate(-50%, -50%) scale(1.15) !important; }
+    .nvg-overlay {
+      background:
+        radial-gradient(circle, rgba(16, 185, 129, 0.06) 42%, rgba(2, 44, 34, 0.42) 85%, rgba(0, 0, 0, 0.78) 100%),
+        repeating-linear-gradient(0deg, rgba(16, 185, 129, 0.08) 0px, rgba(16, 185, 129, 0.08) 1px, transparent 1px, transparent 4px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#080b0a]">
+
+  <!-- 頂部全域戰術狀態欄 -->
+  <header class="w-full bg-[#0d1210]/95 border-b border-[#1f2925] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-40 sticky top-0 backdrop-blur-md">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-black text-sm sm:text-base shadow-inner">
+        3D
+      </div>
+      <div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <h1 class="text-xs sm:text-base font-black tracking-wider text-stone-100">暗區撤離 3D：零號行動</h1>
+          <span class="px-1.5 py-0.5 text-[10px] font-mono-tech uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded">ZERO PROTOCOL 3D</span>
+          <button onclick="togglePlatformMode()" id="header-platform-btn" class="px-2 py-0.5 text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 rounded transition cursor-pointer">
+            🖥️ 端遊模式 (鍵鼠)
+          </button>
+        </div>
+        <p class="text-[10px] text-stone-400 hidden sm:block">零號水壩高地狙擊 ・ 夜視儀夜戰滲透 ・ 4人好友小隊協同作戰</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <button onclick="openFriendsModal()" class="relative px-2.5 py-1.5 rounded-lg bg-[#161e1b] hover:bg-[#1e2925] border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
+        <span>👥 小隊好友</span>
+        <span id="squad-count-badge" class="px-1.5 py-0.2 bg-emerald-500/20 rounded text-[10px] font-mono-tech">1/4</span>
+      </button>
+      <button onclick="openSaveModal()" class="px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
+        <span id="autosave-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span>💾 <span id="autosave-label">自動存檔</span></span>
+      </button>
+      <div class="bg-[#131917] border border-[#24302b] rounded-lg px-2 py-1 flex items-center gap-1">
+        <span class="text-[10px] text-stone-400">ID</span>
+        <span id="ui-operator-id" class="font-mono-tech font-bold text-xs text-sky-300">#1001</span>
+      </div>
+      <div class="bg-[#131917] border border-[#24302b] rounded-lg px-2 py-1 flex items-center gap-1">
+        <span class="text-[10px] text-stone-400">資金</span>
+        <span id="ui-money" class="font-mono-tech font-bold text-xs text-amber-400">₽ 65,000</span>
+      </div>
+      <div class="bg-[#131917] border border-[#24302b] rounded-lg px-2 py-1 flex items-center gap-1">
+        <span class="text-[10px] text-stone-400">等級</span>
+        <span id="ui-level" class="font-mono-tech font-bold text-xs text-emerald-400">LV.1</span>
+      </div>
+      <button id="btn-sound-toggle" onclick="toggleAudio()" class="p-1.5 rounded-lg bg-[#161e1b] hover:bg-[#1e2925] border border-[#2a3732] text-stone-300 text-xs transition cursor-pointer" title="切換音效">
+        🔊
+      </button>
+    </div>
+  </header>
+
+  <!-- 全域浮動提示框 (Toast) -->
+  <div id="toast-container" class="fixed top-16 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
+
+  <!-- ==================== 畫面 1：基地整備大廳 (HIDEOUT) ==================== -->
+  <main id="screen-hideout" class="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- 左欄：特戰幹員裝備與部署 -->
+    <section class="lg:col-span-4 bg-[#101513] border border-[#1f2925] rounded-2xl p-4 flex flex-col justify-between shadow-xl">
+      <div>
+        <div class="flex items-center justify-between border-b border-[#1f2925] pb-3 mb-3">
+          <div>
+            <h2 class="text-base font-bold text-stone-100 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span> 特戰幹員裝備配置
+            </h2>
+            <p class="text-[11px] text-stone-400">點擊裝備欄可卸下，點擊倉庫物品可穿戴</p>
+          </div>
+          <span id="ui-gear-score" class="text-xs font-mono-tech px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">戰力評估: 120</span>
+        </div>
+
+        <!-- 裝備槽位網格 -->
+        <div class="grid grid-cols-2 gap-2.5 mb-3">
+          <div onclick="unequipSlot('weapon')" class="cursor-pointer group bg-[#151c19] hover:bg-[#1a2420] border border-[#27332e] rounded-xl p-2.5 transition relative">
+            <div class="flex justify-between items-center mb-1">
+              <span class="text-[10px] font-mono-tech uppercase text-stone-400">主武器 PRIMARY</span>
+              <span class="text-[10px] text-rose-400 opacity-0 group-hover:opacity-100 transition">卸下</span>
+            </div>
+            <div id="slot-weapon" class="min-h-[48px] flex items-center gap-2"></div>
+          </div>
+
+          <div onclick="unequipSlot('armor')" class="cursor-pointer group bg-[#151c19] hover:bg-[#1a2420] border border-[#27332e] rounded-xl p-2.5 transition relative">
+            <div class="flex justify-between items-center mb-1">
+              <span class="text-[10px] font-mono-tech uppercase text-stone-400">戰術護甲 ARMOR</span>
+              <span class="text-[10px] text-rose-400 opacity-0 group-hover:opacity-100 transition">卸下</span>
+            </div>
+            <div id="slot-armor" class="min-h-[48px] flex items-center gap-2"></div>
+          </div>
+
+          <div onclick="unequipSlot('backpack')" class="cursor-pointer group bg-[#151c19] hover:bg-[#1a2420] border border-[#27332e] rounded-xl p-2.5 transition relative">
+            <div class="flex justify-between items-center mb-1">
+              <span class="text-[10px] font-mono-tech uppercase text-stone-400">戰術背包 RIG</span>
+              <span class="text-[10px] text-rose-400 opacity-0 group-hover:opacity-100 transition">卸下</span>
+            </div>
+            <div id="slot-backpack" class="min-h-[48px] flex items-center gap-2"></div>
+          </div>
+
+          <div class="bg-[#151c19] border border-[#27332e] rounded-xl p-2.5">
+            <div class="text-[10px] font-mono-tech uppercase text-stone-400 mb-1">隨身補給 & 安全箱</div>
+            <div id="ui-pocket-summary" class="text-[11px] text-stone-300 space-y-0.5"></div>
+          </div>
+        </div>
+
+        <!-- 任務與 4 人小隊狀態 -->
+        <div class="bg-[#0c100e] border border-[#1d2622] rounded-xl p-3 mb-3">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-emerald-400">📋 零號戰術合約</span>
+            <span id="ui-quest-progress" class="text-[11px] font-mono-tech text-stone-400">進行中</span>
+          </div>
+          <p id="ui-quest-desc" class="text-[11px] text-stone-300 leading-relaxed">潛入 3D 戰區搜刮至少 3 件物資（或擊殺重裝 Boss / 搶奪空投），並從綠色煙霧信標撤離。</p>
+          <div class="mt-2 pt-2 border-t border-[#1d2622] flex items-center justify-between text-[11px]">
+            <span class="text-stone-400">目前戰術小隊：</span>
+            <button onclick="openFriendsModal()" id="hideout-squad-names" class="font-mono-tech text-emerald-300 font-bold hover:underline cursor-pointer">單人編隊 (+邀請好友)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 地圖選擇、操作模式、晝夜時段與出擊按鈕 -->
+      <div class="border-t border-[#222b27] pt-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-bold text-stone-300">選擇 3D 滲透戰區：</label>
+          <span class="text-[11px] text-emerald-400 font-mono-tech">標配 GPNVG-18 夜視儀</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="map-btn-dam" onclick="selectMap('dam')" class="p-2 rounded-lg border border-sky-400 bg-sky-500/15 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold text-sky-300">零號水壩</div>
+            <div class="text-[9px] text-stone-400 mt-0.5">高地狙擊・水閘首領</div>
+          </button>
+          <button id="map-btn-industrial" onclick="selectMap('industrial')" class="p-2 rounded-lg border border-[#2b3631] bg-[#151b18] hover:border-emerald-500/50 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold text-emerald-300">工業園區</div>
+            <div class="text-[9px] text-stone-400 mt-0.5">露天倉庫・巡邏首領</div>
+          </button>
+          <button id="map-btn-lab" onclick="selectMap('lab')" class="p-2 rounded-lg border border-[#2b3631] bg-[#151b18] hover:border-amber-500/50 text-left transition cursor-pointer">
+            <div class="text-[11px] font-bold text-amber-300">地下實驗室</div>
+            <div class="text-[9px] text-stone-400 mt-0.5">高危區域・雙重裝首領</div>
+          </button>
+        </div>
+
+        <!-- 端遊 / 手遊操作模式切換 -->
+        <div class="flex items-center justify-between bg-[#0c100e] border border-[#1d2622] rounded-xl p-1.5">
+          <span class="text-[11px] font-bold text-stone-300 pl-1.5">操作模式：</span>
+          <div class="flex gap-1.5">
+            <button id="plat-btn-pc" onclick="setPlatformMode('pc')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/50 transition cursor-pointer">
+              🖥️ 端遊 (鍵鼠)
+            </button>
+            <button id="plat-btn-mobile" onclick="setPlatformMode('mobile')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#161e1b] text-stone-400 border border-[#26322d] hover:text-sky-300 transition cursor-pointer">
+              📱 手遊 (觸控搖桿)
+            </button>
+          </div>
+        </div>
+
+        <!-- 行動時段切換：白晝 / 深夜夜戰 -->
+        <div class="flex items-center justify-between bg-[#0c100e] border border-[#1d2622] rounded-xl p-1.5">
+          <span class="text-[11px] font-bold text-stone-300 pl-1.5">行動時段：</span>
+          <div class="flex gap-1.5">
+            <button id="time-btn-day" onclick="selectTimeOfDay('day')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/50 transition cursor-pointer">
+              ☀️ 白晝行動
+            </button>
+            <button id="time-btn-night" onclick="selectTimeOfDay('night')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#161e1b] text-stone-400 border border-[#26322d] hover:text-emerald-300 transition cursor-pointer">
+              🌙 深夜滲透 (NVG夜戰)
+            </button>
+          </div>
+        </div>
+
+        <button onclick="deploy3DRaid()" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm tracking-widest uppercase shadow-lg shadow-emerald-950/80 transition transform active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer">
+          <span>進入 3D 戰區部署 (DEPLOY)</span>
+          <span>➔</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 中欄：基地倉庫 (STASH) -->
+    <section class="lg:col-span-4 bg-[#101513] border border-[#1f2925] rounded-2xl p-4 flex flex-col shadow-xl">
+      <div class="flex items-center justify-between border-b border-[#1f2925] pb-3 mb-3">
+        <div>
+          <h2 class="text-base font-bold text-stone-100">📦 基地戰術倉庫 (STASH)</h2>
+          <p class="text-[11px] text-stone-400">點擊裝備或補給帶入戰局，點擊出售換取盧布</p>
+        </div>
+        <span id="ui-stash-count" class="text-xs font-mono-tech text-stone-400">0 / 45</span>
+      </div>
+
+      <div id="stash-grid" class="grid grid-cols-3 sm:grid-cols-4 gap-2 overflow-y-auto max-h-[530px] pr-1 tactical-scroll"></div>
+    </section>
+
+    <!-- 右欄：黑市軍火商 (TRADER) -->
+    <section class="lg:col-span-4 bg-[#101513] border border-[#1f2925] rounded-2xl p-4 flex flex-col shadow-xl">
+      <div class="flex items-center justify-between border-b border-[#1f2925] pb-3 mb-3">
+        <div>
+          <h2 class="text-base font-bold text-amber-400">🕶️ 黑市軍火商「渡鴉」</h2>
+          <p class="text-[11px] text-stone-400">採購重型槍械、外骨骼裝甲、手雷與走私盲盒</p>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="buyMysteryCrate()" class="px-2.5 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-500/50 text-purple-300 text-[11px] font-bold transition cursor-pointer">
+            🎲 盲盒 ₽18k
+          </button>
+          <button onclick="sellAllValuables()" class="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold transition cursor-pointer">
+            一鍵變賣
+          </button>
+        </div>
+      </div>
+
+      <div class="flex gap-1.5 mb-3 overflow-x-auto pb-1">
+        <button onclick="filterShop('all', event)" class="shop-tab px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer">全部</button>
+        <button onclick="filterShop('weapon', event)" class="shop-tab px-2.5 py-1 rounded-md text-xs font-bold bg-[#161e1b] text-stone-400 border border-[#26322d] cursor-pointer">武器</button>
+        <button onclick="filterShop('armor', event)" class="shop-tab px-2.5 py-1 rounded-md text-xs font-bold bg-[#161e1b] text-stone-400 border border-[#26322d] cursor-pointer">護甲/背包</button>
+        <button onclick="filterShop('consumable', event)" class="shop-tab px-2.5 py-1 rounded-md text-xs font-bold bg-[#161e1b] text-stone-400 border border-[#26322d] cursor-pointer">醫療/手雷</button>
+      </div>
+
+      <div id="shop-list" class="space-y-2 overflow-y-auto max-h-[480px] pr-1 tactical-scroll"></div>
+    </section>
+  </main>
+
+  <!-- ==================== 畫面 2：3D 戰區行動中 (3D RAID) ==================== -->
+  <section id="screen-raid" class="hidden fixed inset-0 top-[52px] w-full h-[calc(100vh-52px)] overflow-hidden bg-[#0a0f0d] z-20">
+    <div id="canvas-container" class="w-full h-full relative"></div>
+
+    <!-- 頭戴式夜視儀 (NVG) 視覺濾鏡層 -->
+    <div id="nvg-screen-filter" class="hidden pointer-events-none fixed inset-0 z-10 nvg-overlay transition-opacity duration-200">
+      <div class="absolute top-16 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded bg-emerald-950/85 border border-emerald-400/60 text-[10px] font-mono-tech font-bold text-emerald-300 tracking-widest">
+        GPNVG-18 夜視儀運作中 [按 N 關閉]
+      </div>
+    </div>
+
+    <!-- PC 滑鼠指標鎖定提示遮罩 -->
+    <div id="pointer-lock-overlay" onclick="request3DPointerLock()" class="absolute inset-0 bg-black/65 backdrop-blur-xs z-30 flex flex-col items-center justify-center cursor-pointer p-4 text-center">
+      <div class="bg-[#111715]/95 border border-emerald-500/50 rounded-2xl p-6 max-w-md shadow-2xl">
+        <div class="text-3xl mb-2">🎯</div>
+        <h3 class="text-lg font-black text-emerald-400 mb-1">點擊畫面鎖定準星進入 3D 戰鬥</h3>
+        <p class="text-xs text-stone-300 mb-4 leading-relaxed">
+          <span class="text-amber-300 font-bold">WASD</span> 移動 ・ <span class="text-amber-300 font-bold">Shift</span> 衝刺 ・ <span class="text-amber-300 font-bold">空白鍵</span> 跳躍<br/>
+          <span class="text-amber-300 font-bold">左鍵</span> 射擊 ・ <span class="text-amber-300 font-bold">右鍵</span> 開鏡 ・ <span class="text-amber-300 font-bold">G</span> 破片手雷 ・ <span class="text-amber-300 font-bold">F</span> 搜刮/補給<br/>
+          <span class="text-emerald-300 font-bold">N</span> 夜視儀 ・ <span class="text-sky-300 font-bold">V</span> 切換視角 ・ <span class="text-sky-300 font-bold">B</span> 小隊指令 ・ <span class="text-sky-300 font-bold">P</span> AI 託管
+        </p>
+        <button class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg">
+          立即接管幹員視角
+        </button>
+      </div>
+    </div>
+
+    <!-- 3D 準星與受擊/命中反饋 -->
+    <div id="crosshair-container" class="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20">
+      <div id="crosshair-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]"></div>
+      <div id="crosshair-top" class="absolute left-1/2 -translate-x-1/2 -top-3.5 w-0.5 h-2 bg-emerald-400/80 transition-all duration-75"></div>
+      <div id="crosshair-bottom" class="absolute left-1/2 -translate-x-1/2 top-2 w-0.5 h-2 bg-emerald-400/80 transition-all duration-75"></div>
+      <div id="crosshair-left" class="absolute top-1/2 -translate-y-1/2 -left-3.5 h-0.5 w-2 bg-emerald-400/80 transition-all duration-75"></div>
+      <div id="crosshair-right" class="absolute top-1/2 -translate-y-1/2 left-2 h-0.5 w-2 bg-emerald-400/80 transition-all duration-75"></div>
+      <div id="hitmarker" class="opacity-0 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-rose-500 font-black text-xl transition-all duration-75">✕</div>
+    </div>
+
+    <!-- 開鏡暗角濾鏡 -->
+    <div id="ads-vignette" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-150" style="background: radial-gradient(circle, transparent 42%, rgba(0,0,0,0.85) 100%);"></div>
+
+    <!-- 受擊紅色邊緣閃爍 -->
+    <div id="damage-flash" class="pointer-events-none fixed inset-0 z-10 opacity-0 transition-opacity duration-200" style="box-shadow: inset 0 0 95px rgba(225, 29, 72, 0.85);"></div>
+
+    <!-- 頂部 HUD：撤離倒數、戰區情報、空投事件與 3D 雷達小地圖 -->
+    <div class="absolute top-3 left-3 right-3 flex items-start justify-between pointer-events-none z-20">
+      <div class="flex flex-col gap-1.5">
+        <div class="bg-[#0d110f]/85 border border-[#25302b] rounded-xl px-3 py-1.5 backdrop-blur-md flex items-center gap-2.5 flex-wrap">
+          <div>
+            <div class="text-[9px] font-mono-tech text-stone-400">剩餘時間</div>
+            <div id="hud-timer" class="text-base font-mono-tech font-black text-emerald-400">08:00</div>
+          </div>
+          <div class="h-6 w-[1px] bg-[#25302b]"></div>
+          <div>
+            <div class="text-[9px] font-mono-tech text-stone-400">3D 戰區</div>
+            <div id="hud-map-name" class="text-xs font-bold text-stone-200">零號水壩</div>
+          </div>
+          <div class="h-6 w-[1px] bg-[#25302b]"></div>
+          <div>
+            <div class="text-[9px] font-mono-tech text-stone-400">海拔</div>
+            <div id="hud-altitude" class="text-xs font-mono-tech font-bold text-sky-300">0.0 m</div>
+          </div>
+          <div class="h-6 w-[1px] bg-[#25302b]"></div>
+          <div>
+            <div class="text-[9px] font-mono-tech text-amber-400">空投倒數</div>
+            <div id="hud-airdrop-timer" class="text-xs font-mono-tech font-black text-amber-300">00:35</div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 pointer-events-auto flex-wrap">
+          <button id="hud-nvg-btn" onclick="toggleNVG()" class="bg-[#151b18] hover:bg-[#1f2824] border border-emerald-500/40 rounded px-2 py-1 text-[10px] font-bold text-emerald-300 cursor-pointer">🥽 夜視儀 [N]</button>
+          <button id="hud-camera-mode" onclick="toggle3DCameraMode()" class="bg-[#0d110f]/85 hover:bg-[#1f2824] border border-[#25302b] rounded px-2 py-1 text-[10px] font-mono-tech text-sky-300 cursor-pointer">視角：FPP [V]</button>
+          <button id="hud-squad-order-btn" onclick="cycleSquadOrder()" class="bg-[#151b18] hover:bg-[#1f2824] border border-emerald-500/40 rounded px-2 py-1 text-[10px] font-bold text-emerald-300 cursor-pointer">🛡️ 小隊：跟隨護衛 [B]</button>
+          <button id="hud-autopilot-btn" onclick="toggleAutoPilot()" class="bg-[#151b18] hover:bg-[#1f2824] border border-[#2b3631] rounded px-2 py-1 text-[10px] font-bold text-stone-300 cursor-pointer">🤖 AI 託管 [P]</button>
+          <button id="hud-infammo-btn" onclick="toggleInfiniteAmmo()" class="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 rounded px-2 py-1 text-[10px] font-bold text-amber-300 cursor-pointer">∞ 無限子彈 [I]</button>
+        </div>
+
+        <!-- 重裝 Boss 交戰血條提示 -->
+        <div id="hud-boss-box" class="hidden bg-rose-950/90 border border-rose-500/70 rounded-xl px-3.5 py-2 backdrop-blur-md max-w-xs">
+          <div class="flex justify-between items-center text-[11px] font-black text-rose-300 mb-1">
+            <span>☠️ 重裝首領：泰坦指揮官</span>
+            <span id="hud-boss-hp-text" class="font-mono-tech">450 / 450</span>
+          </div>
+          <div class="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+            <div id="hud-boss-hp-bar" class="h-full bg-gradient-to-r from-rose-600 to-amber-500 transition-all duration-150" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- 撤離點倒數提示框 -->
+        <div id="hud-extract-box" class="hidden bg-emerald-950/90 border-2 border-emerald-400 rounded-xl px-4 py-2 extract-pulse backdrop-blur-md">
+          <div class="text-xs font-black text-emerald-300">🚁 已進入綠色煙霧撤離信標！</div>
+          <div class="text-base font-mono-tech font-black text-white">撤離倒數：<span id="hud-extract-timer">5.0</span>s</div>
+        </div>
+      </div>
+
+      <!-- 右上角：3D 戰術聲納雷達 -->
+      <div class="flex flex-col items-end gap-1">
+        <div class="relative w-28 h-28 sm:w-36 sm:h-36 rounded-full bg-[#090d0b]/90 border-2 border-emerald-500/40 shadow-2xl overflow-hidden backdrop-blur-md">
+          <canvas id="radarCanvas" width="144" height="144" class="w-full h-full"></canvas>
+          <div class="absolute bottom-1 left-1/2 -translate-x-1/2 text-[9px] font-mono-tech text-emerald-400/80">N 聲納雷達</div>
+        </div>
+        <div id="hud-compass" class="bg-[#0d110f]/85 border border-[#25302b] rounded px-2 py-0.5 text-[10px] font-mono-tech text-stone-300">方位: 000°</div>
+      </div>
+    </div>
+
+    <!-- 畫面中央互動提示 -->
+    <div id="hud-interact-prompt" class="hidden pointer-events-none fixed top-[58%] left-1/2 -translate-x-1/2 z-20 bg-[#0d1210]/90 border border-amber-500/60 rounded-lg px-3.5 py-1.5 text-xs font-bold text-amber-300 shadow-lg">
+      按 [F] 搜刮戰術物資箱
+    </div>
+
+    <!-- 手遊模式專屬虛擬搖桿與觸控按鈕覆蓋層 -->
+    <div id="mobile-touch-controls" class="hidden fixed inset-0 top-[52px] pointer-events-none z-25">
+      <div id="joystick-zone" class="pointer-events-auto absolute bottom-28 left-5 w-36 h-36 rounded-full bg-stone-900/45 border-2 border-emerald-500/40 flex items-center justify-center backdrop-blur-xs">
+        <div id="joystick-knob" class="w-14 h-14 rounded-full bg-emerald-500/75 border-2 border-emerald-200 shadow-lg transition-transform duration-75"></div>
+      </div>
+
+      <div id="touch-look-zone" class="pointer-events-auto absolute top-24 right-0 w-1/2 h-[55%]"></div>
+
+      <div class="pointer-events-auto absolute bottom-28 right-5 flex flex-col items-end gap-2.5">
+        <div class="flex gap-2">
+          <button onclick="tryInteractLootBox()" class="w-12 h-12 rounded-full bg-amber-600/85 border border-amber-300 text-white font-bold text-xs shadow-lg active:scale-90">搜刮</button>
+          <button onclick="throwGrenade3D()" class="w-12 h-12 rounded-full bg-orange-600/85 border border-orange-300 text-white font-bold text-xs shadow-lg active:scale-90">手雷</button>
+          <button onclick="reloadWeapon3D()" class="w-12 h-12 rounded-full bg-stone-800/90 border border-stone-400 text-white font-bold text-xs shadow-lg active:scale-90">換彈</button>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <button onclick="toggleMobileADS()" id="mob-ads-btn" class="w-14 h-14 rounded-full bg-sky-700/85 border-2 border-sky-300 text-white font-black text-xs shadow-lg active:scale-90">開鏡</button>
+          <button onclick="triggerMobileJump()" class="w-14 h-14 rounded-full bg-teal-700/85 border-2 border-teal-300 text-white font-black text-xs shadow-lg active:scale-90">跳躍</button>
+          <button id="mob-fire-btn" class="w-20 h-20 rounded-full bg-rose-600/90 border-2 border-rose-300 text-white font-black text-sm shadow-2xl active:scale-90 flex items-center justify-center">🔥 開火</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部 HUD：血量、體力、彈藥與快捷道具 -->
+    <div id="hud-bottom-bar" class="absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2 pointer-events-none z-20">
+      <div class="bg-[#0d110f]/85 border border-[#25302b] rounded-xl p-2.5 backdrop-blur-md w-56 sm:w-64">
+        <div class="flex justify-between text-xs font-bold mb-1">
+          <span class="text-emerald-400">生命 HP</span>
+          <span id="hud-hp-text" class="font-mono-tech text-stone-200">100 / 100</span>
+        </div>
+        <div class="w-full h-2 bg-stone-900 rounded-full overflow-hidden mb-1.5">
+          <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-150" style="width: 100%"></div>
+        </div>
+
+        <div class="flex justify-between text-[10px] font-bold mb-0.5">
+          <span class="text-sky-400">護甲耐久</span>
+          <span id="hud-armor-text" class="font-mono-tech text-stone-300">0 / 0</span>
+        </div>
+        <div class="w-full h-1.5 bg-stone-900 rounded-full overflow-hidden mb-1.5">
+          <div id="hud-armor-bar" class="h-full bg-sky-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+
+        <div class="flex justify-between text-[10px] font-mono-tech text-stone-400 mb-0.5">
+          <span>體力 STAMINA</span>
+          <span id="hud-stamina-text">100%</span>
+        </div>
+        <div class="w-full h-1 bg-stone-900 rounded-full overflow-hidden">
+          <div id="hud-stamina-bar" class="h-full bg-amber-400 transition-all duration-75" style="width: 100%"></div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 pointer-events-auto flex-wrap">
+        <button onclick="useQuickHeal()" class="bg-[#0d110f]/90 hover:bg-[#18201c] border border-[#2a3630] rounded-xl px-2.5 py-1.5 text-center transition cursor-pointer">
+          <div class="text-[9px] font-mono-tech text-emerald-400">[1] 醫療</div>
+          <div id="hud-med-count" class="text-xs font-bold text-stone-200">急救包 x0</div>
+        </button>
+        <button onclick="useQuickAmmo()" class="bg-[#0d110f]/90 hover:bg-[#18201c] border border-[#2a3630] rounded-xl px-2.5 py-1.5 text-center transition cursor-pointer">
+          <div class="text-[9px] font-mono-tech text-amber-400">[2] 彈藥</div>
+          <div id="hud-ammo-box-count" class="text-xs font-bold text-stone-200">備彈箱 x0</div>
+        </button>
+        <button onclick="throwGrenade3D()" class="bg-[#0d110f]/90 hover:bg-[#18201c] border border-[#2a3630] rounded-xl px-2.5 py-1.5 text-center transition cursor-pointer">
+          <div class="text-[9px] font-mono-tech text-orange-400">[G] 投擲</div>
+          <div id="hud-grenade-count" class="text-xs font-bold text-stone-200">手雷 x0</div>
+        </button>
+        <button onclick="openRaidBackpack()" class="bg-[#0d110f]/90 hover:bg-[#18201c] border border-[#2a3630] rounded-xl px-2.5 py-1.5 text-center transition cursor-pointer">
+          <div class="text-[9px] font-mono-tech text-sky-400">[TAB] 背包</div>
+          <div id="hud-bag-weight" class="text-xs font-bold text-stone-200">0 / 12 格</div>
+        </button>
+      </div>
+
+      <div class="bg-[#0d110f]/85 border border-[#25302b] rounded-xl p-2.5 backdrop-blur-md text-right min-w-[165px]">
+        <div id="hud-weapon-name" class="text-xs font-bold text-amber-300">AKS-74U 突擊步槍</div>
+        <div class="flex items-baseline justify-end gap-1 mt-0.5">
+          <span id="hud-mag-ammo" class="text-xl font-mono-tech font-black text-stone-100">∞</span>
+          <span class="text-xs font-mono-tech text-stone-500">/</span>
+          <span id="hud-reserve-ammo" class="text-sm font-mono-tech font-bold text-stone-400">∞</span>
+        </div>
+        <div id="hud-reload-hint" class="text-[10px] font-mono-tech text-stone-400 mt-0.5">[N] 夜視儀 | [G] 手雷</div>
+      </div>
+    </div>
+
+    <!-- 搜刮 / 隨身背包彈窗覆蓋層 -->
+    <div id="loot-modal" class="hidden absolute inset-0 bg-black/75 backdrop-blur-sm z-40 flex items-center justify-center p-3">
+      <div class="bg-[#111715] border border-[#2a3732] rounded-2xl max-w-3xl w-full p-4 shadow-2xl grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-[#0c100e] border border-[#1f2925] rounded-xl p-3 flex flex-col">
+          <div class="flex items-center justify-between border-b border-[#1f2925] pb-2 mb-2">
+            <h3 id="loot-box-title" class="text-sm font-bold text-amber-400">📦 戰術物資箱</h3>
+            <span id="loot-box-status" class="text-[10px] font-mono-tech text-emerald-400">搜尋中...</span>
+          </div>
+          <div id="loot-box-grid" class="grid grid-cols-3 gap-2 min-h-[200px] max-h-[270px] overflow-y-auto tactical-scroll"></div>
+          <button onclick="takeAllLoot()" class="mt-3 w-full py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition cursor-pointer">
+            全部快速拿取
+          </button>
+        </div>
+
+        <div class="bg-[#0c100e] border border-[#1f2925] rounded-xl p-3 flex flex-col">
+          <div class="flex items-center justify-between border-b border-[#1f2925] pb-2 mb-2">
+            <h3 class="text-sm font-bold text-emerald-400">🎒 隨身戰術背包</h3>
+            <span id="raid-bag-capacity" class="text-xs font-mono-tech text-stone-300">0 / 12</span>
+          </div>
+          <div id="raid-bag-grid" class="grid grid-cols-3 gap-2 min-h-[200px] max-h-[270px] overflow-y-auto tactical-scroll"></div>
+          <button onclick="closeLootModal()" class="mt-3 w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition cursor-pointer">
+            關閉並返回 3D 戰鬥 [ESC]
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 畫面 3：行動結算報告 (RESULT) ==================== -->
+  <section id="screen-result" class="hidden flex-1 max-w-2xl w-full mx-auto p-4 flex items-center justify-center">
+    <div class="bg-[#101513] border border-[#25312c] rounded-2xl p-6 w-full shadow-2xl text-center">
+      <div id="res-badge" class="inline-block px-3 py-1 rounded-full text-xs font-mono-tech font-bold mb-2 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+        EXTRACTION SUCCESSFUL
+      </div>
+      <h2 id="res-title" class="text-2xl sm:text-3xl font-black text-emerald-400 mb-1">成功撤離戰區</h2>
+      <p id="res-subtitle" class="text-xs text-stone-400 mb-5">所有隨身戰利品與裝備已安全運回基地倉庫。</p>
+
+      <div class="grid grid-cols-3 gap-2.5 mb-5">
+        <div class="bg-[#151c19] border border-[#24302b] rounded-xl p-3">
+          <div class="text-[11px] text-stone-400">帶出物資總值</div>
+          <div id="res-loot-value" class="text-base sm:text-lg font-mono-tech font-bold text-amber-400">₽ 0</div>
+        </div>
+        <div class="bg-[#151c19] border border-[#24302b] rounded-xl p-3">
+          <div class="text-[11px] text-stone-400">小隊總擊殺數</div>
+          <div id="res-kills" class="text-base sm:text-lg font-mono-tech font-bold text-rose-400">0</div>
+        </div>
+        <div class="bg-[#151c19] border border-[#24302b] rounded-xl p-3">
+          <div class="text-[11px] text-stone-400">獲得經驗值</div>
+          <div id="res-xp" class="text-base sm:text-lg font-mono-tech font-bold text-emerald-400">+0 XP</div>
+        </div>
+      </div>
+
+      <div class="bg-[#0c100e] border border-[#1f2925] rounded-xl p-3 mb-5 text-left">
+        <div class="text-xs font-bold text-stone-300 mb-2">撤離攜帶物資清單：</div>
+        <div id="res-items-list" class="flex flex-wrap gap-2 max-h-36 overflow-y-auto tactical-scroll"></div>
+      </div>
+
+      <button onclick="returnToHideout()" class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm tracking-wider uppercase transition cursor-pointer">
+        返回基地整理倉庫
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== 4 人好友與戰術小隊管理視窗 ==================== -->
+  <div id="friends-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3">
+    <div class="bg-[#101614] border border-[#273530] rounded-2xl max-w-xl w-full p-5 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-[#222e2a] pb-3 mb-3">
+        <div>
+          <h3 class="text-base font-black text-emerald-400">👥 4人滿編特戰小隊 & P2P 跨裝置好友系統</h3>
+          <p class="text-[11px] text-stone-400">免設定伺服器！雙方打開網頁後輸入彼此 4 位純數字 ID 即可直連組隊</p>
+        </div>
+        <button onclick="closeFriendsModal()" class="text-stone-400 hover:text-white text-sm font-bold px-2 py-1 cursor-pointer">✕</button>
+      </div>
+
+      <!-- 我的純數字 4 位 ID 與 P2P 連線狀態 -->
+      <div class="bg-[#0b0f0e] border border-[#1e2824] rounded-xl p-2.5 mb-3 flex items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] text-stone-400">我的跨裝置幹員短 ID：</span>
+            <span id="cloud-conn-badge" class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-mono-tech">⏳ P2P 通道初始化中...</span>
+          </div>
+          <div id="my-full-uid-display" class="font-mono-tech text-base font-black text-sky-300 tracking-wider">#1001</div>
+        </div>
+        <button onclick="copyMyOperatorId()" class="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold transition cursor-pointer">
+          📋 複製 4 位 ID
+        </button>
+      </div>
+
+      <!-- 輸入 4 位純數字連線並新增好友 -->
+      <div class="flex gap-2 mb-3">
+        <input id="friend-id-input" type="text" maxlength="10" onkeydown="if(event.key==='Enter') addCustomFriend()" placeholder="輸入好友的 4 位數字 ID (如 3872) 立即直連..." class="flex-1 bg-[#0b0f0e] border border-[#26342f] rounded-lg px-3 py-2 text-xs text-stone-200 font-mono-tech focus:outline-none focus:border-emerald-500" />
+        <button onclick="addCustomFriend()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shrink-0 cursor-pointer">
+          🔗 直連並加好友
+        </button>
+      </div>
+
+      <div class="overflow-y-auto space-y-3 pr-1 tactical-scroll flex-1">
+        <!-- 目前 4 人戰術小隊 -->
+        <div class="bg-[#0b0f0e] border border-emerald-500/35 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-amber-300">🛡️ 目前戰術小隊 (<span id="modal-squad-count">1</span> / 4 人滿編)</span>
+            <span class="text-[10px] text-emerald-400 font-mono-tech" id="squad-bonus-text">小隊經驗/分紅加成：+0%</span>
+          </div>
+          <div id="squad-members-list" class="space-y-1.5 text-xs"></div>
+        </div>
+
+        <!-- 線上好友名單 -->
+        <div class="bg-[#0b0f0e] border border-[#1e2824] rounded-xl p-3">
+          <div class="text-xs font-bold text-stone-300 mb-2">📡 在線特戰好友名單（點擊邀請入隊或贈送資金）</div>
+          <div id="friends-list-container" class="space-y-1.5 text-xs"></div>
+        </div>
+
+        <!-- 小隊即時戰術頻道 -->
+        <div class="bg-[#0b0f0e] border border-[#1e2824] rounded-xl p-3">
+          <div class="text-xs font-bold text-sky-300 mb-1.5">💬 小隊戰術加密頻道</div>
+          <div id="squad-chat-box" class="h-24 overflow-y-auto space-y-1 text-[11px] bg-[#080b0a] p-2 rounded-lg border border-[#18201d] mb-2 tactical-scroll"></div>
+          <div class="flex gap-1.5">
+            <input id="squad-chat-input" type="text" placeholder="發送戰術訊息給小隊成員..." onkeydown="if(event.key==='Enter') sendSquadChat()" class="flex-1 bg-[#121816] border border-[#26342f] rounded-lg px-2.5 py-1.5 text-xs text-stone-200 focus:outline-none focus:border-sky-500" />
+            <button onclick="sendSquadChat()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer">發送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 戰術存檔終端視窗 ==================== -->
+  <div id="save-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3">
+    <div class="bg-[#101614] border border-[#273530] rounded-2xl max-w-lg w-full p-5 shadow-2xl flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between border-b border-[#222e2a] pb-3 mb-3">
+        <div>
+          <h3 class="text-base font-black text-emerald-400">💾 戰術存檔終端機 (TACTICAL SAVE)</h3>
+          <p class="text-[11px] text-stone-400">自動保存倉庫、資金、等級與好友小隊名單</p>
+        </div>
+        <button onclick="closeSaveModal()" class="text-stone-400 hover:text-white text-sm font-bold px-2 py-1 cursor-pointer">✕</button>
+      </div>
+
+      <div class="bg-[#0b0f0e] border border-emerald-500/35 rounded-xl p-3 mb-3 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-bold text-emerald-300">全自動本地雙重存檔引擎：已開啟</div>
+          <div id="last-cloud-save-time" class="text-[10px] font-mono-tech text-stone-400 mt-0.5">每次操作皆自動寫入瀏覽器安全快取</div>
+        </div>
+        <button onclick="manualSaveNow()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition cursor-pointer">
+          ⚡ 立即存檔
+        </button>
+      </div>
+
+      <div class="mb-3">
+        <div class="text-xs font-bold text-stone-300 mb-1.5">📁 本地手動備份槽位（3 槽位）</div>
+        <div id="save-slots-container" class="space-y-2"></div>
+      </div>
+
+      <div class="bg-[#0b0f0e] border border-[#1e2824] rounded-xl p-3">
+        <div class="text-xs font-bold text-amber-300 mb-1.5">🔑 跨設備戰術存檔代碼（匯出 / 匯入）</div>
+        <div class="flex gap-2 mb-2">
+          <input id="save-code-box" type="text" placeholder="點擊下方生成存檔碼或貼上代碼還原..." class="flex-1 bg-[#121816] border border-[#26342f] rounded-lg px-2.5 py-1.5 text-[11px] font-mono-tech text-stone-200 focus:outline-none focus:border-amber-500" />
+        </div>
+        <div class="flex gap-2">
+          <button onclick="exportSaveCode()" class="flex-1 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold transition cursor-pointer">
+            📤 生成並複製存檔碼
+          </button>
+          <button onclick="importSaveCode()" class="flex-1 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition cursor-pointer">
+            📥 讀取代碼還原進度
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+/* ==================== 遊戲資料庫與全域狀態 ==================== */
+const ITEMS_DB = {
+  wp_pm: { id: 'wp_pm', name: 'PM 馬卡洛夫手槍', type: 'weapon', rarity: 'common', price: 3500, icon: '🔫', damage: 24, fireRate: 220, magSize: 8, range: 65, spread: 0.025, auto: false, pellets: 1, desc: '輕便備用自衛手槍，機動性極佳。' },
+  wp_deagle: { id: 'wp_deagle', name: 'Desert Eagle 沙漠之鷹', type: 'weapon', rarity: 'rare', price: 16500, icon: '🔫', damage: 58, fireRate: 340, magSize: 7, range: 95, spread: 0.018, auto: false, pellets: 1, desc: '.50 AE 大口徑重型手槍，近中距離一槍破甲。' },
+  wp_mp5: { id: 'wp_mp5', name: 'MP5 戰術衝鋒槍', type: 'weapon', rarity: 'rare', price: 14500, icon: '🔫', damage: 27, fireRate: 90, magSize: 30, range: 85, spread: 0.026, auto: true, pellets: 1, desc: '高射速近戰利器，後座力極低。' },
+  wp_vector: { id: 'wp_vector', name: 'KRISS Vector 維克托', type: 'weapon', rarity: 'epic', price: 34000, icon: '⚡', damage: 26, fireRate: 62, magSize: 33, range: 80, spread: 0.024, auto: true, pellets: 1, desc: '超高射速延遲後座衝鋒槍，瞬間傾瀉彈雨。' },
+  wp_ak74: { id: 'wp_ak74', name: 'AKS-74U 突擊步槍', type: 'weapon', rarity: 'rare', price: 22000, icon: '💥', damage: 36, fireRate: 120, magSize: 30, range: 135, spread: 0.020, auto: true, pellets: 1, desc: '特戰隊標配短管突擊步槍，火力均衡。' },
+  wp_m4a1: { id: 'wp_m4a1', name: 'M4A1 SOPMOD 改裝型', type: 'weapon', rarity: 'epic', price: 42000, icon: '🎯', damage: 42, fireRate: 105, magSize: 30, range: 170, spread: 0.013, auto: true, pellets: 1, desc: '配備全息瞄具與消音器，中遠距離精準打擊。' },
+  wp_scar: { id: 'wp_scar', name: 'FN SCAR-H 戰鬥步槍', type: 'weapon', rarity: 'epic', price: 49000, icon: '🔥', damage: 56, fireRate: 145, magSize: 20, range: 190, spread: 0.012, auto: true, pellets: 1, desc: '7.62x51mm 重型戰鬥步槍，貫穿重甲如紙。' },
+  wp_aa12: { id: 'wp_aa12', name: 'AA-12 全自動霰彈槍', type: 'weapon', rarity: 'epic', price: 46000, icon: '🧨', damage: 22, fireRate: 240, magSize: 20, range: 48, spread: 0.075, auto: true, pellets: 6, desc: '單發噴射 6 顆鋼珠，近戰走廊無敵清場神器。' },
+  wp_rpk: { id: 'wp_rpk', name: 'RPK-16 彈鼓輕機槍', type: 'weapon', rarity: 'legendary', price: 74000, icon: '🛡️', damage: 40, fireRate: 98, magSize: 95, range: 175, spread: 0.022, auto: true, pellets: 1, desc: '95 發超大彈鼓火力壓制，正面硬剛泰坦首領！' },
+  wp_svds: { id: 'wp_svds', name: 'SVDS 精確射手步槍', type: 'weapon', rarity: 'legendary', price: 68000, icon: '🔭', damage: 98, fireRate: 460, magSize: 10, range: 260, spread: 0.004, auto: false, pellets: 1, desc: '大口徑穿甲狙擊步槍，零號水壩高地狙擊首選！' },
+  wp_m82: { id: 'wp_m82', name: 'M82A1 巴雷特反器材砲', type: 'weapon', rarity: 'legendary', price: 115000, icon: '☄️', damage: 175, fireRate: 780, magSize: 5, range: 320, spread: 0.002, auto: false, pellets: 1, desc: '.50 BMG 重型反器材狙擊砲，一發秒殺菁英目標！' },
+
+  ar_vest1: { id: 'ar_vest1', name: '2級 凱夫拉防彈背心', type: 'armor', rarity: 'common', price: 6000, icon: '🦺', maxArmor: 60, reduction: 0.25, desc: '基礎防彈纖維，抵禦手槍與流彈。' },
+  ar_vest3: { id: 'ar_vest3', name: '4級 陶瓷複合戰術甲', type: 'armor', rarity: 'rare', price: 24000, icon: '🛡️', maxArmor: 120, reduction: 0.48, desc: '軍規防彈插板，大幅降低步槍貫穿傷害。' },
+  ar_vest5: { id: 'ar_vest5', name: '6級 泰坦重型突擊裝甲', type: 'armor', rarity: 'epic', price: 58000, icon: '🦾', maxArmor: 200, reduction: 0.68, desc: '頂級重裝護甲，正面交火極難被擊穿。' },
+  ar_exo7: { id: 'ar_exo7', name: '7級 零號外骨骼動力甲', type: 'armor', rarity: 'legendary', price: 120000, icon: '🤖', maxArmor: 300, reduction: 0.78, desc: '實驗室最高機密動力裝甲，提供恐怖防護力！' },
+
+  bp_small: { id: 'bp_small', name: '輕型偵察背包 (12格)', type: 'backpack', rarity: 'common', price: 4000, icon: '🎒', capacity: 12, desc: '基礎隨身背包，提供 12 格物資空間。' },
+  bp_med: { id: 'bp_med', name: '突擊戰術背包 (18格)', type: 'backpack', rarity: 'rare', price: 16000, icon: '🎒', capacity: 18, desc: '擴充型軍用背包，可容納更多戰利品。' },
+  bp_large: { id: 'bp_large', name: '重裝遠征野戰包 (26格)', type: 'backpack', rarity: 'epic', price: 36000, icon: '🧳', capacity: 26, desc: '超大空間戰術行軍包，滿載撤離首選。' },
+  bp_quantum: { id: 'bp_quantum', name: '零號空間折疊箱 (36格)', type: 'backpack', rarity: 'legendary', price: 85000, icon: '🌌', capacity: 36, desc: '黑科技折疊儲物箱，橫掃整張地圖物資！' },
+
+  med_kit: { id: 'med_kit', name: 'AI-2 戰術急救包', type: 'consumable', subtype: 'heal', rarity: 'common', price: 2500, icon: '💉', healAmount: 60, desc: '快速止血並恢復 60 點生命值。' },
+  ammo_box: { id: 'ammo_box', name: '軍用通用彈藥箱', type: 'consumable', subtype: 'ammo', rarity: 'common', price: 1800, icon: '🧨', ammoAmount: 60, desc: '立即補充 60 發主武器備用彈藥。' },
+  grenade_m67: { id: 'grenade_m67', name: 'M67 高爆破片手雷', type: 'consumable', subtype: 'grenade', rarity: 'rare', price: 3200, icon: '💣', desc: '按 [G] 鍵投擲，延時 2.2 秒造成大範圍毀滅爆炸！' },
+
+  loot_cpu: { id: 'loot_cpu', name: '軍用加密處理器', type: 'valuable', rarity: 'rare', price: 14000, icon: '💾', desc: '高價值電子元件，黑市高價收購。' },
+  loot_watch: { id: 'loot_watch', name: '純金機械軍錶', type: 'valuable', rarity: 'epic', price: 28000, icon: '⌚', desc: '稀有奢華收藏品，體積小價值極高。' },
+  loot_goldbar: { id: 'loot_goldbar', name: '1kg 央行純金條', type: 'valuable', rarity: 'epic', price: 48000, icon: '🪙', desc: '沉甸甸的純金鑄造金條，黑市硬通貨。' },
+  loot_ledger: { id: 'loot_ledger', name: '零號水壩機密水文硬碟', type: 'valuable', rarity: 'legendary', price: 65000, icon: '💿', desc: '記錄核心機密數據的加密陣列硬碟！' },
+  loot_uranium: { id: 'loot_uranium', name: '濃縮同位素容器', type: 'valuable', rarity: 'legendary', price: 88000, icon: '☢️', desc: '極度危險且價值連城的戰略級物資。' },
+  loot_heart: { id: 'loot_heart', name: '零號之心「非洲巨鑽」', type: 'valuable', rarity: 'legendary', price: 168000, icon: '💎', desc: '傳說級無價之寶！拾取後自動鎖入鈦合金安全箱！' }
+};
+
+function getOrCreateSimpleId() {
+  let id = localStorage.getItem('zp3d_simple_id');
+  if (!id || !/^\d{4}$/.test(id)) {
+    id = String(Math.floor(1000 + Math.random() * 9000));
+    localStorage.setItem('zp3d_simple_id', id);
+  }
+  return id;
+}
+
+let playerState = {
+  myId: getOrCreateSimpleId(),
+  money: 65000,
+  xp: 0,
+  level: 1,
+  selectedMap: 'dam',
+  timeOfDay: 'day',
+  platformMode: /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile' : 'pc',
+  shopFilter: 'all',
+  equipped: {
+    weapon: 'wp_ak74',
+    armor: 'ar_vest1',
+    backpack: 'bp_small'
+  },
+  stash: ['med_kit', 'med_kit', 'ammo_box', 'grenade_m67', 'grenade_m67', 'wp_svds', 'loot_cpu'],
+  questCompleted: false,
+  friends: [
+    { id: '2048', name: '幽靈・夜鷹', role: '狙擊手', weapon: 'wp_svds', suitColor: 0x164e3f, visorColor: 0x34d399, online: true, inSquad: false },
+    { id: '3306', name: '毒蛇・突擊手', role: '突擊兵', weapon: 'wp_m4a1', suitColor: 0x1e3a8a, visorColor: 0x38bdf8, online: true, inSquad: false },
+    { id: '5566', name: '重砲・鐵砧', role: '重裝機槍', weapon: 'wp_rpk', suitColor: 0x4c1d95, visorColor: 0xc084fc, online: true, inSquad: false },
+    { id: '8888', name: '零點・醫療兵', role: '戰地醫療', weapon: 'wp_vector', suitColor: 0x065f46, visorColor: 0x6ee7b7, online: true, inSquad: false }
+  ],
+  chatLog: [
+    { sender: '系統', text: 'P2P 直連模組已啟用！輸入另一台裝置的 4 位純數字 ID 即可跨裝置連線組隊。' },
+    { sender: '幽靈・夜鷹 (#2048)', text: '零號水壩高地狙擊位已就緒，隨時可以組隊出發！' }
+  ]
+};
+
+let raidState = {
+  active: false,
+  mapId: 'dam',
+  timeOfDay: 'day',
+  nvgActive: false,
+  timeLeft: 480,
+  airdropTimer: 35,
+  airdropCount: 0,
+  hp: 100,
+  maxHp: 100,
+  armor: 60,
+  maxArmor: 60,
+  stamina: 100,
+  magAmmo: 30,
+  reserveAmmo: 90,
+  reloading: false,
+  reloadEndTime: 0,
+  lastShotTime: 0,
+  isADS: false,
+  cameraMode: 'fpp',
+  pointerLocked: false,
+  lastLockReqTime: 0,
+  pos: { x: 0, y: 1.7, z: 46 },
+  groundY: 0,
+  velY: 0,
+  onGround: true,
+  yaw: 0,
+  pitch: 0,
+  bag: [],
+  safeBox: [],
+  kills: 0,
+  extractProgress: 0,
+  activeLootBox: null,
+  isBackpackModalOpen: false,
+  infiniteAmmo: true,
+  autoPilot: false,
+  autoPilotUsedInRaid: false,
+  autoPilotReactTimer: 0,
+  autoPilotTargetId: null,
+  autoPilotLastLootTime: 0,
+  squadOrder: 'follow',
+  keys: {},
+  mouseDown: false,
+  joyX: 0,
+  joyY: 0
+};
+
+/* ==================== 音效引擎 (Web Audio API) ==================== */
+const SFX = {
+  ctx: null,
+  enabled: true,
+  init() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) this.ctx = new AudioCtx();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  playTone(freq, type, duration, vol = 0.12, slideTo = null) {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + duration);
+    gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start();
+    osc.stop(this.ctx.currentTime + duration);
+  },
+  playGunshot(isSniper = false) {
+    this.playTone(isSniper ? 125 : 195, 'sawtooth', isSniper ? 0.25 : 0.11, 0.16, 36);
+    this.playTone(90, 'square', 0.08, 0.12, 28);
+  },
+  playExplosion() {
+    this.playTone(95, 'sawtooth', 0.55, 0.28, 22);
+    this.playTone(55, 'square', 0.45, 0.24, 18);
+  },
+  playHit() { this.playTone(980, 'sine', 0.06, 0.15, 1450); },
+  playClick() { this.playTone(620, 'triangle', 0.04, 0.08); },
+  playLoot() { this.playTone(520, 'sine', 0.08, 0.1, 780); },
+  playReload() { this.playTone(300, 'square', 0.12, 0.08, 480); },
+  playAirdrop() { this.playTone(440, 'sine', 0.45, 0.18, 880); },
+  playNVG(on) {
+    if (on) this.playTone(420, 'sine', 0.28, 0.14, 2400);
+    else this.playTone(1600, 'sine', 0.18, 0.1, 320);
+  },
+  playHeartbeat() {
+    this.playTone(62, 'sine', 0.11, 0.22, 42);
+    setTimeout(() => this.playTone(54, 'sine', 0.14, 0.18, 36), 140);
+  },
+  playRicochet() {
+    this.playTone(1400 + Math.random() * 600, 'triangle', 0.09, 0.08, 420);
+  }
+};
+
+function toggleAudio() {
+  SFX.enabled = !SFX.enabled;
+  document.getElementById('btn-sound-toggle').textContent = SFX.enabled ? '🔊' : '🔇';
+}
+
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  const colors = {
+    info: 'bg-[#121917]/95 border-emerald-500/50 text-emerald-200',
+    warn: 'bg-[#1c1710]/95 border-amber-500/60 text-amber-200',
+    danger: 'bg-[#1e1013]/95 border-rose-500/60 text-rose-200';
       color: #e4e4e7;
       margin: 0;
       padding: 0;
